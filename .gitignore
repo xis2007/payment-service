@@ -37,3 +37,8 @@ build/
 application-local.properties
 application-local.yml
 application-secrets.properties
+
+### Keys ###
+secrets/
+.secrets/
+*.pem

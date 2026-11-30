@@ -1,8 +1,7 @@
 package com.demo.payment_service.backend.controller;
 
 import com.demo.payment_service.backend.service.PaymentService;
-import com.demo.payment_service.common.dto.PaymentRequest;
-import com.demo.payment_service.common.dto.PaymentResponse;
+import com.demo.payment_service.common.dto.ApiResponse;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -16,7 +15,7 @@ public class PaymentController {
     }
 
     @PostMapping("/authorization")
-    public PaymentResponse processPayment(@RequestBody PaymentRequest request) {
-        return paymentService.authorize(request);
+    public ResponseEntity<ApiResponse> processPayment(@RequestBody String encryptedPayload) {
+        return paymentService.authorize(encryptedPayload);
     }
 }
