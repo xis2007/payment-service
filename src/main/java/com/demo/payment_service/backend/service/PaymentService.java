@@ -4,10 +4,7 @@ import com.demo.payment_service.common.constants.AuthResponseCode;
 import com.demo.payment_service.common.constants.AuthStatus;
 import com.demo.payment_service.common.constants.Currency;
 import com.demo.payment_service.common.crypto.CryptoUtil;
-import com.demo.payment_service.common.dto.ApiResponse;
-import com.demo.payment_service.common.dto.ErrorResponse;
-import com.demo.payment_service.common.dto.PaymentRequest;
-import com.demo.payment_service.common.dto.PaymentResponse;
+import com.demo.payment_service.common.dto.*;
 import com.nimbusds.jose.JOSEException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
@@ -16,7 +13,7 @@ import tools.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.security.interfaces.RSAPrivateKey;
 import java.text.ParseException;
-import java.util.Date;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -25,15 +22,18 @@ public class PaymentService {
     private final RSAPrivateKey backendPrivateKey;
     private final ObjectMapper objectMapper;
     private final IdempotencyService idempotencyService;
+    private final CardValidationService cardValidationService;
 
     public PaymentService(
             RSAPrivateKey backendPrivateKey,
             ObjectMapper objectMapper,
-            IdempotencyService idempotencyService
+            IdempotencyService idempotencyService,
+            CardValidationService cardValidationService
     ) {
         this.backendPrivateKey = backendPrivateKey;
         this.objectMapper = objectMapper;
         this.idempotencyService = idempotencyService;
+        this.cardValidationService = cardValidationService;
     }
 
     /**
@@ -68,14 +68,28 @@ public class PaymentService {
                     requestId,
                     AuthResponseCode.FORMAT_ERROR.getCode(),
                     AuthResponseCode.FORMAT_ERROR.getDefaultMessage(),
-                    new Date().toInstant()
+                    Instant.now()
                 )
             );
         }
 
         // 3. Idempotency Check
+        if(request == null ||
+                request.merchantId() == null || request.merchantId().isBlank() ||
+                request.idempotencyKey() == null || request.idempotencyKey().isBlank()) {
+            return ResponseEntity.ok().body(
+                new ErrorResponse(
+                    requestId,
+                    AuthResponseCode.FORMAT_ERROR.getCode(),
+                    AuthResponseCode.FORMAT_ERROR.getDefaultMessage(),
+                    Instant.now()
+                )
+            );
+        }
+
         String idemKey = idempotencyService.generateKey(request.merchantId(), request.idempotencyKey());
         Optional<ApiResponse> cachedResponse = idempotencyService.checkAndLock(idemKey);
+
         // If an idempotency check verified there is an existing success authorization, then return a success
         // response immediately without proceeding further authorization
         if (cachedResponse.isPresent()) {
@@ -84,6 +98,13 @@ public class PaymentService {
 
         // TODO call idempotencyService.releaseLock() whenever exception occurs or process stops before external API calls for auth
 
+        // 4. Validate request
+        ValidatedCardInfo validatedCardInfo = cardValidationService.validate(request);
+
+
+        // TODO migrate to using @GlobalExceptionHandler
+
+        // Validate card
 
         // TODO: implement the remaining authorization logic
         // Validating the request and card.
@@ -106,7 +127,7 @@ public class PaymentService {
                 new BigDecimal(29),
                 Currency.USD.toString(),
                 "****-****-****-1234",
-                new Date().toInstant()
+                Instant.now()
         );
         idempotencyService.saveResult(idemKey, response);
         return ResponseEntity.ok().body(response);
