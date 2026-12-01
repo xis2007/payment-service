@@ -12,6 +12,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
+import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -23,14 +24,20 @@ import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.interfaces.RSAPrivateKey;
 import java.security.interfaces.RSAPublicKey;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class PaymentServiceTest {
     private RSAPublicKey testPublicKey;
     private ObjectMapper objectMapper;
+
+    @Mock
+    private IdempotencyService idempotencyService;
 
     @InjectMocks
     private PaymentService paymentService;
@@ -53,7 +60,6 @@ class PaymentServiceTest {
     @Test
     void authorize_shouldReturnApprovedPaymentResponse() throws JOSEException {
         // Arrange
-        // Arrange: Build a request matching your assertions and encrypt it dynamically
         PaymentRequest request = new PaymentRequest(
                 "4111111111111234",
                 "12/99",
@@ -67,6 +73,9 @@ class PaymentServiceTest {
         );
         String plainJson = objectMapper.writeValueAsString(request);
         String encryptedString = CryptoUtil.encryptPayload(plainJson, testPublicKey);
+        String expectedKey = "idem:MERCHANT0001:IDEM0001";
+        when(idempotencyService.generateKey(anyString(), anyString())).thenReturn(expectedKey);
+        when(idempotencyService.checkAndLock(expectedKey)).thenReturn(Optional.empty());
 
         // Act
         ResponseEntity<ApiResponse> response = paymentService.authorize(encryptedString);

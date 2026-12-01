@@ -17,16 +17,23 @@ import java.math.BigDecimal;
 import java.security.interfaces.RSAPrivateKey;
 import java.text.ParseException;
 import java.util.Date;
+import java.util.Optional;
 import java.util.UUID;
 
 @Service
 public class PaymentService {
     private final RSAPrivateKey backendPrivateKey;
     private final ObjectMapper objectMapper;
+    private final IdempotencyService idempotencyService;
 
-    public PaymentService(RSAPrivateKey backendPrivateKey, ObjectMapper objectMapper) {
+    public PaymentService(
+            RSAPrivateKey backendPrivateKey,
+            ObjectMapper objectMapper,
+            IdempotencyService idempotencyService
+    ) {
         this.backendPrivateKey = backendPrivateKey;
         this.objectMapper = objectMapper;
+        this.idempotencyService = idempotencyService;
     }
 
     /**
@@ -36,7 +43,9 @@ public class PaymentService {
      * @return
      */
     public ResponseEntity<ApiResponse> authorize(String encryptedPayload) {
+        // 1. Generate and record request ID with encrypted payload
         String requestId = UUID.randomUUID().toString();
+        // TODO record request ID
 
         // TODO: Sleep for simulation of server delay. To be Deleted.
         try {
@@ -45,7 +54,7 @@ public class PaymentService {
             Thread.currentThread().interrupt();
         }
 
-        // 1. Decrypt incoming payment request using private key and get the PaymentRequest
+        // 2. Decrypt incoming payment request using private key and get the PaymentRequest
         PaymentRequest request;
         try {
             String jsonRequest = CryptoUtil.decryptPayload(encryptedPayload, backendPrivateKey);
@@ -64,6 +73,18 @@ public class PaymentService {
             );
         }
 
+        // 3. Idempotency Check
+        String idemKey = idempotencyService.generateKey(request.merchantId(), request.idempotencyKey());
+        Optional<ApiResponse> cachedResponse = idempotencyService.checkAndLock(idemKey);
+        // If an idempotency check verified there is an existing success authorization, then return a success
+        // response immediately without proceeding further authorization
+        if (cachedResponse.isPresent()) {
+            return ResponseEntity.ok().body(cachedResponse.get());
+        }
+
+        // TODO call idempotencyService.releaseLock() whenever exception occurs or process stops before external API calls for auth
+
+
         // TODO: implement the remaining authorization logic
         // Validating the request and card.
         // Confirm routing
@@ -72,18 +93,22 @@ public class PaymentService {
         // Persisting the result.
         // Returning either PaymentResponse or ErrorResponse.
 
-        return ResponseEntity.ok().body(
-            new PaymentResponse(
-                    "T123",
-                    AuthStatus.AUTHORIZED.toString(),
-                    AuthResponseCode.APPROVED.getCode(),
-                    "A48291",
-                    AuthResponseCode.APPROVED.getDefaultMessage(),
-                    new BigDecimal(29),
-                    Currency.USD.toString(),
-                    "****-****-****-1234",
-                    new Date().toInstant()
-            )
+
+
+
+        // Finally, save response in Redis for future retries & return
+        ApiResponse response = new PaymentResponse(
+                "T123",
+                AuthStatus.AUTHORIZED.toString(),
+                AuthResponseCode.APPROVED.getCode(),
+                "A48291",
+                AuthResponseCode.APPROVED.getDefaultMessage(),
+                new BigDecimal(29),
+                Currency.USD.toString(),
+                "****-****-****-1234",
+                new Date().toInstant()
         );
+        idempotencyService.saveResult(idemKey, response);
+        return ResponseEntity.ok().body(response);
     }
 }
