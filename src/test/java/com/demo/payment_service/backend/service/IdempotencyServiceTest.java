@@ -1,6 +1,8 @@
 package com.demo.payment_service.backend.service;
 
+import com.demo.payment_service.backend.exception.AuthorizationException;
 import com.demo.payment_service.common.dto.ApiResponse;
+import com.demo.payment_service.common.dto.PaymentRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -11,6 +13,7 @@ import org.springframework.data.redis.core.ValueOperations;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.Optional;
 
@@ -38,6 +41,7 @@ class IdempotencyServiceTest {
     private static final String TEST_KEY = "idem:MERCH_01:UUID_123";
     private static final Duration EXPECTED_IN_PROGRESS_TTL = Duration.ofSeconds(60);
     private static final Duration EXPECTED_IDEMPOTENCY_TTL = Duration.ofHours(24);
+    private final String requestId = "REQ123456789";
 
     @BeforeEach
     void setUp() {
@@ -48,14 +52,23 @@ class IdempotencyServiceTest {
     @Test
     void generateKey_shouldFormatKeyWithPrefixMerchantIdAndTerminalKey() {
         // Arrange
-        String merchantId = "MERCH_01";
-        String terminalKey = "UUID_123";
+        PaymentRequest request= new PaymentRequest(
+                "4111111111111111",
+                "12/30",
+                "123",
+                "John Doe",
+                new BigDecimal("100.00"),
+                "USD",
+                "TERM001",
+                "MERCH_01",
+                "TERM_123"
+        );
 
         // Act
-        String key = idempotencyService.generateKey(merchantId, terminalKey);
+        String key = idempotencyService.generateKey(requestId, request);
 
         // Assert
-        assertEquals("idem:MERCH_01:UUID_123", key);
+        assertEquals("idem:MERCH_01:TERM_123", key);
     }
 
     @Test
@@ -65,7 +78,7 @@ class IdempotencyServiceTest {
                 .thenReturn(true);
 
         // Act
-        Optional<ApiResponse> result = idempotencyService.checkAndLock(TEST_KEY);
+        Optional<ApiResponse> result = idempotencyService.checkAndLock(requestId, TEST_KEY);
 
         // Assert
         assertTrue(result.isEmpty());
@@ -82,7 +95,7 @@ class IdempotencyServiceTest {
         when(objectMapper.readValue(cachedJson, ApiResponse.class)).thenReturn(mockResponse);
 
         // Act
-        Optional<ApiResponse> result = idempotencyService.checkAndLock(TEST_KEY);
+        Optional<ApiResponse> result = idempotencyService.checkAndLock(requestId, TEST_KEY);
 
         // Assert
         assertTrue(result.isPresent());
@@ -100,7 +113,7 @@ class IdempotencyServiceTest {
         when(objectMapper.readValue(cachedJson, ApiResponse.class)).thenReturn(mockResponse);
 
         // Act
-        Optional<ApiResponse> result = idempotencyService.checkAndLock(TEST_KEY);
+        Optional<ApiResponse> result = idempotencyService.checkAndLock(requestId, TEST_KEY);
 
         // Assert
         assertTrue(result.isPresent());
@@ -109,18 +122,18 @@ class IdempotencyServiceTest {
     }
 
     @Test
-    void checkAndLock_whenDuplicateStaysInProgressUntilTimeout_shouldThrowIllegalStateException() {
+    void checkAndLock_whenDuplicateStaysInProgressUntilTimeout_shouldThrowAuthorizationException() {
         // Arrange
         when(valueOperations.setIfAbsent(TEST_KEY, "IN_PROGRESS", EXPECTED_IN_PROGRESS_TTL))
                 .thenReturn(false);
         when(valueOperations.get(TEST_KEY)).thenReturn("IN_PROGRESS");
 
         // Act & Assert
-        IllegalStateException exception = assertThrows(
-                IllegalStateException.class,
-                () -> idempotencyService.checkAndLock(TEST_KEY)
+        AuthorizationException exception = assertThrows(
+                AuthorizationException.class,
+                () -> idempotencyService.checkAndLock(requestId, TEST_KEY)
         );
-        assertEquals("Transaction is still processing", exception.getMessage());
+        assertEquals("Transaction is still processing. Please retry shortly.", exception.getMessage());
         verify(valueOperations, times(10)).get(TEST_KEY);
     }
 
@@ -137,7 +150,7 @@ class IdempotencyServiceTest {
         // Act & Assert
         RuntimeException exception = assertThrows(
                 RuntimeException.class,
-                () -> idempotencyService.checkAndLock(TEST_KEY)
+                () -> idempotencyService.checkAndLock(requestId, TEST_KEY)
         );
         assertEquals("Failed to deserialize cached response", exception.getMessage());
     }

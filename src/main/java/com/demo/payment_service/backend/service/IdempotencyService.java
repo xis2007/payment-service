@@ -1,8 +1,13 @@
 package com.demo.payment_service.backend.service;
 
+import com.demo.payment_service.backend.exception.AuthorizationException;
+import com.demo.payment_service.common.constants.AuthResponseCode;
 import com.demo.payment_service.common.dto.ApiResponse;
+import com.demo.payment_service.common.dto.PaymentRequest;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Duration;
@@ -10,7 +15,7 @@ import java.util.Optional;
 
 /**
  * Manages distributed idempotency for incoming payment requests using Redis.
- *
+ * <p>
  * Prevents duplicate transaction processing caused by terminal retries or network timeouts
  * by atomically locking a composite idempotency key for 24 hours and caching the resulting
  * ApiResponse for subsequent identical requests.
@@ -18,12 +23,11 @@ import java.util.Optional;
 @Service
 public class IdempotencyService {
 
-    private final StringRedisTemplate redisTemplate;
-    private final ObjectMapper objectMapper;
-
     private static final Duration IN_PROGRESS_TTL = Duration.ofSeconds(60);
     private static final Duration IDEMPOTENCY_TTL = Duration.ofHours(24);
     private static final String IN_PROGRESS = "IN_PROGRESS";
+    private final StringRedisTemplate redisTemplate;
+    private final ObjectMapper objectMapper;
 
     public IdempotencyService(StringRedisTemplate redisTemplate, ObjectMapper objectMapper) {
         this.redisTemplate = redisTemplate;
@@ -32,10 +36,22 @@ public class IdempotencyService {
 
     /**
      * Build the idempotency key for Redis based on the format: idem:{merchantId}:{terminalIdempotencyKey}
+     *
      * @return string that matches the format
      */
-    public String generateKey(String merchantId, String terminalIdempotencyKey) {
-        return "idem:" + merchantId + ":" + terminalIdempotencyKey;
+    public String generateKey(String requestId, PaymentRequest request) {
+        boolean isIdemCheckInfoAvailable = request != null &&
+                request.merchantId() != null && !request.merchantId().isBlank() &&
+                request.idempotencyKey() != null && !request.idempotencyKey().isBlank();
+        if (!isIdemCheckInfoAvailable) {
+            throw new AuthorizationException(
+                    HttpStatus.BAD_REQUEST,
+                    AuthResponseCode.FORMAT_ERROR,
+                    requestId,
+                    "Invalid or incomplete request format"
+            );
+        }
+        return "idem:" + request.merchantId() + ":" + request.idempotencyKey();
     }
 
     /**
@@ -50,11 +66,11 @@ public class IdempotencyService {
      *
      * @param key the Redis idempotency key generated via generateKey(String, String)
      * @return empty Optional if this is the first request and the lock was acquired;
-     *         otherwise an Optional containing the cached ApiResponse from the original request
+     * otherwise an Optional containing the cached ApiResponse from the original request
      * @throws IllegalStateException if the original request does not complete within the polling window
      *                               or the waiting thread is interrupted
      */
-    public Optional<ApiResponse> checkAndLock(String key) {
+    public Optional<ApiResponse> checkAndLock(String requestId, String key) {
         Boolean isSet = redisTemplate.opsForValue()
                 .setIfAbsent(key, IN_PROGRESS, IN_PROGRESS_TTL);
 
@@ -63,7 +79,7 @@ public class IdempotencyService {
         }
 
         // Duplicate request: wait for the first one to finish and return its saved response
-        return Optional.of(waitForExistingResult(key));
+        return Optional.of(waitForExistingResult(requestId, key));
     }
 
     /**
@@ -106,24 +122,39 @@ public class IdempotencyService {
      *                               or the current thread is interrupted while sleeping
      * @throws RuntimeException      if deserializing the cached JSON response fails
      */
-    private ApiResponse waitForExistingResult(String key) {
+    private ApiResponse waitForExistingResult(String requestId, String key) {
         for (int i = 0; i < 10; i++) {
             String cached = redisTemplate.opsForValue().get(key);
             if (cached != null && !IN_PROGRESS.equals(cached)) {
                 try {
                     return objectMapper.readValue(cached, ApiResponse.class);
-                } catch (Exception e) {
-                    throw new RuntimeException("Failed to deserialize cached response", e);
+                } catch (JacksonException e) {
+                    throw new AuthorizationException(
+                            HttpStatus.OK,
+                            AuthResponseCode.FORMAT_ERROR,
+                            requestId,
+                            "Failed to deserialize cached response"
+                    );
                 }
             }
             try {
                 Thread.sleep(500);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                throw new IllegalStateException("Interrupted while waiting for duplicate request");
+                throw new AuthorizationException(
+                        HttpStatus.INTERNAL_SERVER_ERROR,
+                        AuthResponseCode.SYSTEM_MALFUNCTION,
+                        requestId,
+                        "Interrupted while waiting for duplicate request"
+                );
             }
         }
-        throw new IllegalStateException("Transaction is still processing");
+        throw new AuthorizationException(
+                HttpStatus.CONFLICT,
+                AuthResponseCode.DUPLICATE_TRANSMISSION,
+                requestId,
+                "Transaction is still processing. Please retry shortly."
+        );
     }
 }
 

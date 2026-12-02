@@ -1,5 +1,6 @@
 package com.demo.payment_service.common.crypto;
 
+import com.demo.payment_service.backend.exception.AuthorizationException;
 import com.nimbusds.jose.JOSEException;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -18,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class CryptoUtilTest {
     private static RSAPublicKey publicKey;
     private static RSAPrivateKey privateKey;
+    private final String requestId = "REQ123456789";
 
     @BeforeAll
     static void setUp() throws Exception {
@@ -34,13 +36,17 @@ class CryptoUtilTest {
         String originalJson = "{\"pan\":\"4111111111111111\",\"expiry\":\"12/28\",\"cvv\":\"123\"}";
 
         // Act
-        String encryptedJwe = CryptoUtil.encryptPayload(originalJson, publicKey);
-        String decryptedJson = CryptoUtil.decryptPayload(encryptedJwe, privateKey);
+        String encryptedJwe = CryptoUtil.encryptPayload(requestId, originalJson, publicKey);
+        String decryptedJson = CryptoUtil.decryptPayload(requestId, encryptedJwe, privateKey);
 
         // Assert
         assertNotNull(encryptedJwe);
         assertFalse(encryptedJwe.contains("4111111111111111"), "Ciphertext must not leak plaintext PAN");
-        assertEquals(5, encryptedJwe.split("\\.").length, "Compact JWE must have 5 dot-separated parts");
+        assertEquals(
+                5,
+                encryptedJwe.split("\\.").length,
+                "Compact JWE must have 5 dot-separated parts")
+        ;
         assertEquals(originalJson, decryptedJson);
     }
 
@@ -53,15 +59,19 @@ class CryptoUtilTest {
         RSAPrivateKey wrongPrivateKey = (RSAPrivateKey) keyGen.generateKeyPair().getPrivate();
 
         // Act
-        String encryptedJwe = CryptoUtil.encryptPayload(originalJson, publicKey);
+        String encryptedJwe = CryptoUtil.encryptPayload(requestId, originalJson, publicKey);
 
         // Assert
         // Generate an unrelated RSA key pair
-        assertThrows(JOSEException.class, () -> CryptoUtil.decryptPayload(encryptedJwe, wrongPrivateKey));
+        assertThrows(AuthorizationException.class, () -> CryptoUtil.decryptPayload(requestId, encryptedJwe, wrongPrivateKey));
     }
 
     @Test
     void shouldFailWhenJweFormatIsMalformed() {
-        assertThrows(ParseException.class, () -> CryptoUtil.decryptPayload("not.a.valid.jwe", privateKey));
+        assertThrows(AuthorizationException.class, () -> CryptoUtil.decryptPayload(
+                requestId,
+                "not.a.valid.jwe",
+                privateKey)
+        );
     }
 }

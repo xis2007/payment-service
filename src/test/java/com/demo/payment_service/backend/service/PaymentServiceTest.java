@@ -2,11 +2,13 @@ package com.demo.payment_service.backend.service;
 
 import com.demo.payment_service.common.constants.AuthResponseCode;
 import com.demo.payment_service.common.constants.AuthStatus;
+import com.demo.payment_service.common.constants.CardBrand;
 import com.demo.payment_service.common.constants.Currency;
 import com.demo.payment_service.common.crypto.CryptoUtil;
 import com.demo.payment_service.common.dto.ApiResponse;
 import com.demo.payment_service.common.dto.PaymentRequest;
 import com.demo.payment_service.common.dto.PaymentResponse;
+import com.demo.payment_service.common.dto.ValidatedCardInfo;
 import com.nimbusds.jose.JOSEException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -28,6 +30,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 
@@ -35,9 +38,13 @@ import static org.mockito.Mockito.when;
 class PaymentServiceTest {
     private RSAPublicKey testPublicKey;
     private ObjectMapper objectMapper;
+    private final String requestId = "REQ123456789";
 
     @Mock
     private IdempotencyService idempotencyService;
+
+    @Mock
+    private CardValidationService cardValidationService;
 
     @InjectMocks
     private PaymentService paymentService;
@@ -69,13 +76,18 @@ class PaymentServiceTest {
                 Currency.USD.toString(),
                 "TERM-001",
                 "MERCH-12345",
-                UUID.randomUUID().toString()
+                "IDEM0001"
         );
         String plainJson = objectMapper.writeValueAsString(request);
-        String encryptedString = CryptoUtil.encryptPayload(plainJson, testPublicKey);
-        String expectedKey = "idem:MERCHANT0001:IDEM0001";
-        when(idempotencyService.generateKey(anyString(), anyString())).thenReturn(expectedKey);
-        when(idempotencyService.checkAndLock(expectedKey)).thenReturn(Optional.empty());
+        String encryptedString = CryptoUtil.encryptPayload(requestId, plainJson, testPublicKey);
+        String expectedKey = "idem:MERCH-12345:IDEM0001";
+        when(idempotencyService.generateKey(anyString(), any(PaymentRequest.class))).thenReturn(expectedKey);
+        when(idempotencyService.checkAndLock(anyString(), anyString())).thenReturn(Optional.empty());
+        when(cardValidationService.validate(anyString(), any(PaymentRequest.class))).thenReturn(new ValidatedCardInfo(
+                "411111******1234",
+                "1234",
+                CardBrand.VISA
+        ));
 
         // Act
         ResponseEntity<ApiResponse> response = paymentService.authorize(encryptedString);

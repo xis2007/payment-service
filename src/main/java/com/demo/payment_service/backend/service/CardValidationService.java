@@ -1,10 +1,11 @@
 package com.demo.payment_service.backend.service;
 
-import com.demo.payment_service.backend.exception.PaymentDeclinedException;
+import com.demo.payment_service.backend.exception.AuthorizationException;
 import com.demo.payment_service.common.constants.AuthResponseCode;
 import com.demo.payment_service.common.constants.CardBrand;
 import com.demo.payment_service.common.dto.PaymentRequest;
 import com.demo.payment_service.common.dto.ValidatedCardInfo;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -17,14 +18,14 @@ import java.util.Set;
 /**
  * Service responsible for performing synchronous, pre-authorization validation on incoming
  * PaymentRequest payloads.
- *
+ * <p>
  * The validation pipeline executes fail-fast checks in the following order:
- *   Required terminal ID and cardholder name presence
- *   Transaction amount positivity and supported ISO-4217 currency verification
- *   Primary Account Number (PAN) digit length (13–19 digits) and Mod-10 Luhn checksum
- *   Card expiration date format MM/YY and UTC expiration status
- *   Optional 3-digit CVV format verification
- *
+ * Required terminal ID and cardholder name presence
+ * Transaction amount positivity and supported ISO-4217 currency verification
+ * Primary Account Number (PAN) digit length (13–19 digits) and Mod-10 Luhn checksum
+ * Card expiration date format MM/YY and UTC expiration status
+ * Optional 3-digit CVV format verification
+ * <p>
  * Upon passing all checks, this service identifies the CardBrand and returns a
  * PCI-DSS-safe ValidatedCardInfo containing a masked PAN for downstream processing.
  */
@@ -46,27 +47,33 @@ public class CardValidationService {
      * @param request the incoming PaymentRequest containing transaction and card details;
      *                must not be null
      * @return a ValidatedCardInfo containing the masked PAN, last four digits, and detected CardBrand
-     * @throws PaymentDeclinedException if any validation check fails, carrying a specific AuthResponseCode
+     * @throws AuthorizationException if any validation check fails, carrying a specific AuthResponseCode
      */
-    public ValidatedCardInfo validate(PaymentRequest request) {
+    public ValidatedCardInfo validate(String requestId, PaymentRequest request) {
         // 1. Required Terminal & Cardholder Metadata
         if (isBlank(request.terminalId()) || isBlank(request.cardholderName())) {
-            throw new PaymentDeclinedException(
+            throw new AuthorizationException(
+                    HttpStatus.BAD_REQUEST,
                     AuthResponseCode.FORMAT_ERROR,
+                    requestId,
                     "Missing terminal ID or cardholder name"
             );
         }
 
         // 2. Amount & Currency Validation
         if (request.amount() == null || request.amount().compareTo(BigDecimal.ZERO) <= 0) {
-            throw new PaymentDeclinedException(
+            throw new AuthorizationException(
+                    HttpStatus.BAD_REQUEST,
                     AuthResponseCode.INVALID_AMOUNT,
+                    requestId,
                     "Transaction amount must be greater than zero"
             );
         }
         if (isBlank(request.currency()) || !SUPPORTED_CURRENCIES.contains(request.currency().toUpperCase())) {
-            throw new PaymentDeclinedException(
+            throw new AuthorizationException(
+                    HttpStatus.BAD_REQUEST,
                     AuthResponseCode.INVALID_TRANSACTION,
+                    requestId,
                     "Unsupported or invalid currency"
             );
         }
@@ -74,20 +81,24 @@ public class CardValidationService {
         // 3. Card Number Format & Luhn Check
         String pan = request.cardNumber();
         if (isBlank(pan) || !pan.matches("\\d{13,19}") || !passesLuhnCheck(pan)) {
-            throw new PaymentDeclinedException(
+            throw new AuthorizationException(
+                    HttpStatus.BAD_REQUEST,
                     AuthResponseCode.INVALID_CARD_NUMBER,
+                    requestId,
                     "Card number failed format or Luhn validation"
             );
         }
 
         // 4. Expiry Date Format & Expiration Check
-        validateExpiryDate(request.expiryDate());
+        validateExpiryDate(requestId, request.expiryDate());
 
         // 5. CVV Format Check (Assume no magnetic stripe swipes)
         CardBrand brand = detectCardBrand(pan);
         if (isBlank(request.cvv()) || !request.cvv().matches("\\d{" + 3 + "}")) {
-            throw new PaymentDeclinedException(
+            throw new AuthorizationException(
+                    HttpStatus.BAD_REQUEST,
                     AuthResponseCode.INCORRECT_CVV,
+                    requestId,
                     "Invalid CVV format"
             );
         }
@@ -106,12 +117,14 @@ public class CardValidationService {
      * their expiration month.
      *
      * @param expiryDate the card expiration date string in {@code MM/yy} format
-     * @throws PaymentDeclinedException with FORMAT_ERROR if blank or malformed, or if the expiration month has passed
+     * @throws AuthorizationException with FORMAT_ERROR if blank or malformed, or if the expiration month has passed
      */
-    private void validateExpiryDate(String expiryDate) {
+    private void validateExpiryDate(String requestId, String expiryDate) {
         if (isBlank(expiryDate) || !expiryDate.matches("(0[1-9]|1[0-2])/\\d{2}")) {
-            throw new PaymentDeclinedException(
+            throw new AuthorizationException(
+                    HttpStatus.BAD_REQUEST,
                     AuthResponseCode.FORMAT_ERROR,
+                    requestId,
                     "Expiry date must be in MM/YY format"
             );
         }
@@ -122,14 +135,18 @@ public class CardValidationService {
 
             // Cards remain valid through the last day of their expiration month
             if (cardExpiry.isBefore(currentMonth)) {
-                throw new PaymentDeclinedException(
+                throw new AuthorizationException(
+                        HttpStatus.BAD_REQUEST,
                         AuthResponseCode.EXPIRED_CARD,
+                        requestId,
                         "Card is expired"
                 );
             }
         } catch (DateTimeParseException e) {
-            throw new PaymentDeclinedException(
+            throw new AuthorizationException(
+                    HttpStatus.BAD_REQUEST,
                     AuthResponseCode.FORMAT_ERROR,
+                    requestId,
                     "Invalid expiry date"
             );
         }

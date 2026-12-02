@@ -1,18 +1,22 @@
 package com.demo.payment_service.backend.service;
 
+import com.demo.payment_service.backend.exception.AuthorizationException;
 import com.demo.payment_service.common.constants.AuthResponseCode;
 import com.demo.payment_service.common.constants.AuthStatus;
 import com.demo.payment_service.common.constants.Currency;
 import com.demo.payment_service.common.crypto.CryptoUtil;
-import com.demo.payment_service.common.dto.*;
-import com.nimbusds.jose.JOSEException;
+import com.demo.payment_service.common.dto.ApiResponse;
+import com.demo.payment_service.common.dto.PaymentRequest;
+import com.demo.payment_service.common.dto.PaymentResponse;
+import com.demo.payment_service.common.dto.ValidatedCardInfo;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
 import java.math.BigDecimal;
 import java.security.interfaces.RSAPrivateKey;
-import java.text.ParseException;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -39,6 +43,7 @@ public class PaymentService {
     /**
      * TODO: Finish the documentation when the method is completed
      * The orchestrator that runs through the business flows for authorization of a card
+     *
      * @param encryptedPayload
      * @return
      */
@@ -55,40 +60,22 @@ public class PaymentService {
         }
 
         // 2. Decrypt incoming payment request using private key and get the PaymentRequest
+        String jsonRequest = CryptoUtil.decryptPayload(requestId, encryptedPayload, backendPrivateKey);
         PaymentRequest request;
         try {
-            String jsonRequest = CryptoUtil.decryptPayload(encryptedPayload, backendPrivateKey);
-            request = objectMapper.readValue(
-                    jsonRequest,
-                    PaymentRequest.class
-            );
-        } catch (ParseException | JOSEException e) {
-            return ResponseEntity.badRequest().body(
-                new ErrorResponse(
+            request = objectMapper.readValue(jsonRequest, PaymentRequest.class);
+        } catch (JacksonException e) {
+            throw new AuthorizationException(
+                    HttpStatus.BAD_REQUEST,
+                    AuthResponseCode.FORMAT_ERROR,
                     requestId,
-                    AuthResponseCode.FORMAT_ERROR.getCode(),
-                    AuthResponseCode.FORMAT_ERROR.getDefaultMessage(),
-                    Instant.now()
-                )
+                    "Invalid or incomplete request format"
             );
         }
 
         // 3. Idempotency Check
-        if(request == null ||
-                request.merchantId() == null || request.merchantId().isBlank() ||
-                request.idempotencyKey() == null || request.idempotencyKey().isBlank()) {
-            return ResponseEntity.ok().body(
-                new ErrorResponse(
-                    requestId,
-                    AuthResponseCode.FORMAT_ERROR.getCode(),
-                    AuthResponseCode.FORMAT_ERROR.getDefaultMessage(),
-                    Instant.now()
-                )
-            );
-        }
-
-        String idemKey = idempotencyService.generateKey(request.merchantId(), request.idempotencyKey());
-        Optional<ApiResponse> cachedResponse = idempotencyService.checkAndLock(idemKey);
+        String idemKey = idempotencyService.generateKey(requestId, request);
+        Optional<ApiResponse> cachedResponse = idempotencyService.checkAndLock(requestId, idemKey);
 
         // If an idempotency check verified there is an existing success authorization, then return a success
         // response immediately without proceeding further authorization
@@ -99,10 +86,7 @@ public class PaymentService {
         // TODO call idempotencyService.releaseLock() whenever exception occurs or process stops before external API calls for auth
 
         // 4. Validate request
-        ValidatedCardInfo validatedCardInfo = cardValidationService.validate(request);
-
-
-        // TODO migrate to using @GlobalExceptionHandler
+        ValidatedCardInfo validatedCardInfo = cardValidationService.validate(requestId, request);
 
         // Validate card
 
@@ -113,8 +97,6 @@ public class PaymentService {
         // Processing authorization.
         // Persisting the result.
         // Returning either PaymentResponse or ErrorResponse.
-
-
 
 
         // Finally, save response in Redis for future retries & return

@@ -2,7 +2,7 @@ package com.demo.payment_service.backend.service;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import com.demo.payment_service.backend.exception.PaymentDeclinedException;
+import com.demo.payment_service.backend.exception.AuthorizationException;
 import com.demo.payment_service.common.constants.AuthResponseCode;
 import com.demo.payment_service.common.constants.CardBrand;
 import com.demo.payment_service.common.dto.PaymentRequest;
@@ -20,6 +20,8 @@ class CardValidationServiceTest {
     void setUp() {
         service = new CardValidationService();
     }
+
+    private final String requestId = "REQ123456789";
 
     private PaymentRequest validRequest() {
         return new PaymentRequest(
@@ -60,7 +62,7 @@ class CardValidationServiceTest {
 
     @Test
     void validate_validVisaCard_returnsValidatedCardInfo() {
-        ValidatedCardInfo result = service.validate(validRequest());
+        ValidatedCardInfo result = service.validate(requestId, validRequest());
 
         assertNotNull(result);
         assertEquals("411111******1111", result.maskedPan());
@@ -80,7 +82,7 @@ class CardValidationServiceTest {
                 "TERM001"
         );
 
-        ValidatedCardInfo result = service.validate(request);
+        ValidatedCardInfo result = service.validate(requestId, request);
 
         assertEquals(CardBrand.MASTERCARD, result.cardBrand());
         assertEquals("4444", result.lastFour());
@@ -100,7 +102,7 @@ class CardValidationServiceTest {
                 "TERM001"
         );
 
-        ValidatedCardInfo result = service.validate(request);
+        ValidatedCardInfo result = service.validate(requestId, request);
 
         assertEquals(CardBrand.UNKNOWN, result.cardBrand());
     }
@@ -114,7 +116,7 @@ class CardValidationServiceTest {
                 "USD", null
         );
 
-        assertDeclined(request, AuthResponseCode.FORMAT_ERROR);
+        assertDeclined(requestId, request, AuthResponseCode.FORMAT_ERROR);
     }
 
     @Test
@@ -125,7 +127,7 @@ class CardValidationServiceTest {
                 "USD", " "
         );
 
-        assertDeclined(request, AuthResponseCode.FORMAT_ERROR);
+        assertDeclined(requestId, request, AuthResponseCode.FORMAT_ERROR);
     }
 
     @Test
@@ -136,7 +138,7 @@ class CardValidationServiceTest {
                 "USD", "TERM001"
         );
 
-        assertDeclined(request, AuthResponseCode.FORMAT_ERROR);
+        assertDeclined(requestId, request, AuthResponseCode.FORMAT_ERROR);
     }
 
     // Amount validation
@@ -147,7 +149,7 @@ class CardValidationServiceTest {
                 "John Doe", null, "USD", "TERM001"
         );
 
-        assertDeclined(request, AuthResponseCode.INVALID_AMOUNT);
+        assertDeclined(requestId, request, AuthResponseCode.INVALID_AMOUNT);
     }
 
     @Test
@@ -157,7 +159,7 @@ class CardValidationServiceTest {
                 "John Doe", BigDecimal.ZERO, "USD", "TERM001"
         );
 
-        assertDeclined(request, AuthResponseCode.INVALID_AMOUNT);
+        assertDeclined(requestId, request, AuthResponseCode.INVALID_AMOUNT);
     }
 
     @Test
@@ -168,7 +170,7 @@ class CardValidationServiceTest {
                 "USD", "TERM001"
         );
 
-        assertDeclined(request, AuthResponseCode.INVALID_AMOUNT);
+        assertDeclined(requestId, request, AuthResponseCode.INVALID_AMOUNT);
     }
 
     @Test
@@ -179,7 +181,7 @@ class CardValidationServiceTest {
                 "USD", "TERM001"
         );
 
-        assertDoesNotThrow(() -> service.validate(request));
+        assertDoesNotThrow(() -> service.validate(requestId, request));
     }
 
     // Currency validation
@@ -195,7 +197,7 @@ class CardValidationServiceTest {
             );
 
             assertDoesNotThrow(
-                    () -> service.validate(request),
+                    () -> service.validate(requestId, request),
                     "Currency should be supported: " + currency
             );
         }
@@ -209,7 +211,7 @@ class CardValidationServiceTest {
                 "usd", "TERM001"
         );
 
-        assertDoesNotThrow(() -> service.validate(request));
+        assertDoesNotThrow(() -> service.validate(requestId, request));
     }
 
     @Test
@@ -221,6 +223,7 @@ class CardValidationServiceTest {
         );
 
         assertDeclined(
+                requestId,
                 request,
                 AuthResponseCode.INVALID_TRANSACTION
         );
@@ -235,6 +238,7 @@ class CardValidationServiceTest {
         );
 
         assertDeclined(
+                requestId,
                 request,
                 AuthResponseCode.INVALID_TRANSACTION
         );
@@ -250,6 +254,7 @@ class CardValidationServiceTest {
         );
 
         assertDeclined(
+                requestId,
                 request,
                 AuthResponseCode.INVALID_CARD_NUMBER
         );
@@ -264,6 +269,7 @@ class CardValidationServiceTest {
         );
 
         assertDeclined(
+                requestId,
                 request,
                 AuthResponseCode.INVALID_CARD_NUMBER
         );
@@ -278,6 +284,7 @@ class CardValidationServiceTest {
         );
 
         assertDeclined(
+                requestId,
                 request,
                 AuthResponseCode.INVALID_CARD_NUMBER
         );
@@ -292,6 +299,7 @@ class CardValidationServiceTest {
         );
 
         assertDeclined(
+                requestId,
                 request,
                 AuthResponseCode.INVALID_CARD_NUMBER
         );
@@ -305,7 +313,7 @@ class CardValidationServiceTest {
                 "USD", "TERM001"
         );
 
-        assertDeclined(
+        assertDeclined(requestId,
                 request,
                 AuthResponseCode.INVALID_CARD_NUMBER
         );
@@ -319,7 +327,7 @@ class CardValidationServiceTest {
                 "USD", "TERM001"
         );
 
-        assertDeclined(
+        assertDeclined(requestId,
                 request,
                 AuthResponseCode.INVALID_CARD_NUMBER
         );
@@ -334,7 +342,7 @@ class CardValidationServiceTest {
                 "USD", "TERM001"
         );
 
-        assertDoesNotThrow(() -> service.validate(request));
+        assertDoesNotThrow(() -> service.validate(requestId, request));
     }
 
     @Test
@@ -345,7 +353,7 @@ class CardValidationServiceTest {
                 "USD", "TERM001"
         );
 
-        assertDeclined(
+        assertDeclined(requestId,
                 request,
                 AuthResponseCode.EXPIRED_CARD
         );
@@ -359,7 +367,7 @@ class CardValidationServiceTest {
                 "USD", "TERM001"
         );
 
-        assertDeclined(request, AuthResponseCode.FORMAT_ERROR);
+        assertDeclined(requestId, request, AuthResponseCode.FORMAT_ERROR);
     }
 
     @Test
@@ -370,7 +378,7 @@ class CardValidationServiceTest {
                 "USD", "TERM001"
         );
 
-        assertDeclined(request, AuthResponseCode.FORMAT_ERROR);
+        assertDeclined(requestId, request, AuthResponseCode.FORMAT_ERROR);
     }
 
     @Test
@@ -381,7 +389,7 @@ class CardValidationServiceTest {
                 "USD", "TERM001"
         );
 
-        assertDeclined(request, AuthResponseCode.FORMAT_ERROR);
+        assertDeclined(requestId, request, AuthResponseCode.FORMAT_ERROR);
     }
 
     @Test
@@ -392,7 +400,7 @@ class CardValidationServiceTest {
                 "USD", "TERM001"
         );
 
-        assertDeclined(request, AuthResponseCode.FORMAT_ERROR);
+        assertDeclined(requestId, request, AuthResponseCode.FORMAT_ERROR);
     }
 
     // CVV validation
@@ -404,7 +412,7 @@ class CardValidationServiceTest {
                 "USD", "TERM001"
         );
 
-        assertDoesNotThrow(() -> service.validate(request));
+        assertDoesNotThrow(() -> service.validate(requestId, request));
     }
 
     @Test
@@ -415,7 +423,7 @@ class CardValidationServiceTest {
                 "USD", "TERM001"
         );
 
-        assertDeclined(request, AuthResponseCode.INCORRECT_CVV);
+        assertDeclined(requestId, request, AuthResponseCode.INCORRECT_CVV);
     }
 
     @Test
@@ -426,7 +434,7 @@ class CardValidationServiceTest {
                 "USD", "TERM001"
         );
 
-        assertDeclined(request, AuthResponseCode.INCORRECT_CVV);
+        assertDeclined(requestId, request, AuthResponseCode.INCORRECT_CVV);
     }
 
     @Test
@@ -437,7 +445,7 @@ class CardValidationServiceTest {
                 "USD", "TERM001"
         );
 
-        assertDeclined(request, AuthResponseCode.INCORRECT_CVV);
+        assertDeclined(requestId, request, AuthResponseCode.INCORRECT_CVV);
     }
 
     @Test
@@ -448,7 +456,7 @@ class CardValidationServiceTest {
                 "USD", "TERM001"
         );
 
-        assertDeclined(request, AuthResponseCode.INCORRECT_CVV);
+        assertDeclined(requestId, request, AuthResponseCode.INCORRECT_CVV);
     }
 
     @Test
@@ -459,7 +467,7 @@ class CardValidationServiceTest {
                 "USD", "TERM001"
         );
 
-        assertDeclined(request, AuthResponseCode.INCORRECT_CVV);
+        assertDeclined(requestId, request, AuthResponseCode.INCORRECT_CVV);
     }
 
     @Test
@@ -470,13 +478,13 @@ class CardValidationServiceTest {
                 "USD", "TERM001"
         );
 
-        assertDeclined(request, AuthResponseCode.INCORRECT_CVV);
+        assertDeclined(requestId, request, AuthResponseCode.INCORRECT_CVV);
     }
 
     // PAN masking
     @Test
     void validate_panMasking_preservesFirstSixAndLastFourDigits() {
-        ValidatedCardInfo result = service.validate(validRequest());
+        ValidatedCardInfo result = service.validate(requestId, validRequest());
 
         assertEquals("411111******1111", result.maskedPan());
         assertFalse(result.maskedPan().contains("4111111111111111"));
@@ -484,20 +492,21 @@ class CardValidationServiceTest {
 
     @Test
     void validate_panMasking_preservesLastFourDigits() {
-        ValidatedCardInfo result = service.validate(validRequest());
+        ValidatedCardInfo result = service.validate(requestId, validRequest());
 
         assertEquals("1111", result.lastFour());
     }
 
     // Helper method
     private void assertDeclined(
+            String requestId,
             PaymentRequest request,
             AuthResponseCode expectedCode
     ) {
-        PaymentDeclinedException exception =
+        AuthorizationException exception =
                 assertThrows(
-                        PaymentDeclinedException.class,
-                        () -> service.validate(request)
+                        AuthorizationException.class,
+                        () -> service.validate(requestId, request)
                 );
 
         assertEquals(expectedCode, exception.getResponseCode());
