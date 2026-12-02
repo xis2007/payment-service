@@ -3,7 +3,7 @@ package com.demo.payment_service.backend.service;
 import com.demo.payment_service.backend.exception.AuthorizationException;
 import com.demo.payment_service.common.constants.AuthResponseCode;
 import com.demo.payment_service.common.dto.ApiResponse;
-import com.demo.payment_service.common.dto.PaymentRequest;
+import com.demo.payment_service.common.dto.AuthorizationRequest;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -39,7 +39,7 @@ public class IdempotencyService {
      *
      * @return string that matches the format
      */
-    public String generateKey(String requestId, PaymentRequest request) {
+    public String generateKey(String requestId, AuthorizationRequest request) {
         boolean isIdemCheckInfoAvailable = request != null &&
                 request.merchantId() != null && !request.merchantId().isBlank() &&
                 request.idempotencyKey() != null && !request.idempotencyKey().isBlank();

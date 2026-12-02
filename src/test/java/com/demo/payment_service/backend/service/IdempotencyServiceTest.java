@@ -2,7 +2,7 @@ package com.demo.payment_service.backend.service;
 
 import com.demo.payment_service.backend.exception.AuthorizationException;
 import com.demo.payment_service.common.dto.ApiResponse;
-import com.demo.payment_service.common.dto.PaymentRequest;
+import com.demo.payment_service.common.dto.AuthorizationRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -52,7 +52,7 @@ class IdempotencyServiceTest {
     @Test
     void generateKey_shouldFormatKeyWithPrefixMerchantIdAndTerminalKey() {
         // Arrange
-        PaymentRequest request= new PaymentRequest(
+        AuthorizationRequest request= new AuthorizationRequest(
                 "4111111111111111",
                 "12/30",
                 "123",

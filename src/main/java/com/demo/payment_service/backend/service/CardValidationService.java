@@ -3,7 +3,7 @@ package com.demo.payment_service.backend.service;
 import com.demo.payment_service.backend.exception.AuthorizationException;
 import com.demo.payment_service.common.constants.AuthResponseCode;
 import com.demo.payment_service.common.constants.CardBrand;
-import com.demo.payment_service.common.dto.PaymentRequest;
+import com.demo.payment_service.common.dto.AuthorizationRequest;
 import com.demo.payment_service.common.dto.ValidatedCardInfo;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -49,7 +49,7 @@ public class CardValidationService {
      * @return a ValidatedCardInfo containing the masked PAN, last four digits, and detected CardBrand
      * @throws AuthorizationException if any validation check fails, carrying a specific AuthResponseCode
      */
-    public ValidatedCardInfo validate(String requestId, PaymentRequest request) {
+    public ValidatedCardInfo validate(String requestId, AuthorizationRequest request) {
         // 1. Required Terminal & Cardholder Metadata
         if (isBlank(request.terminalId()) || isBlank(request.cardholderName())) {
             throw new AuthorizationException(

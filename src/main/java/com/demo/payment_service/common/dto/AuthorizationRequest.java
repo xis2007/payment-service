@@ -2,7 +2,7 @@ package com.demo.payment_service.common.dto;
 
 import java.math.BigDecimal;
 
-public record PaymentRequest(
+public record AuthorizationRequest(
         String cardNumber,
         String expiryDate,
         String cvv,

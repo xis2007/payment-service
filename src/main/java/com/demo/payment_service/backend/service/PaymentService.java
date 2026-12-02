@@ -6,8 +6,8 @@ import com.demo.payment_service.common.constants.AuthStatus;
 import com.demo.payment_service.common.constants.Currency;
 import com.demo.payment_service.common.crypto.CryptoUtil;
 import com.demo.payment_service.common.dto.ApiResponse;
-import com.demo.payment_service.common.dto.PaymentRequest;
-import com.demo.payment_service.common.dto.PaymentResponse;
+import com.demo.payment_service.common.dto.AuthorizationRequest;
+import com.demo.payment_service.common.dto.AuthorizationResponse;
 import com.demo.payment_service.common.dto.ValidatedCardInfo;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -61,9 +61,9 @@ public class PaymentService {
 
         // 2. Decrypt incoming payment request using private key and get the PaymentRequest
         String jsonRequest = CryptoUtil.decryptPayload(requestId, encryptedPayload, backendPrivateKey);
-        PaymentRequest request;
+        AuthorizationRequest request;
         try {
-            request = objectMapper.readValue(jsonRequest, PaymentRequest.class);
+            request = objectMapper.readValue(jsonRequest, AuthorizationRequest.class);
         } catch (JacksonException e) {
             throw new AuthorizationException(
                     HttpStatus.BAD_REQUEST,
@@ -85,13 +85,10 @@ public class PaymentService {
 
         // TODO call idempotencyService.releaseLock() whenever exception occurs or process stops before external API calls for auth
 
-        // 4. Validate request
+        // 4. Validate request & card
         ValidatedCardInfo validatedCardInfo = cardValidationService.validate(requestId, request);
 
-        // Validate card
-
         // TODO: implement the remaining authorization logic
-        // Validating the request and card.
         // Confirm routing
         // Creating the transaction.
         // Processing authorization.
@@ -100,7 +97,7 @@ public class PaymentService {
 
 
         // Finally, save response in Redis for future retries & return
-        ApiResponse response = new PaymentResponse(
+        ApiResponse response = new AuthorizationResponse(
                 "T123",
                 AuthStatus.AUTHORIZED.toString(),
                 AuthResponseCode.APPROVED.getCode(),
