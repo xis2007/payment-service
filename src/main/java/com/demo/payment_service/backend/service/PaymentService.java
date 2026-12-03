@@ -2,6 +2,7 @@ package com.demo.payment_service.backend.service;
 
 import com.demo.payment_service.backend.exception.AuthorizationException;
 import com.demo.payment_service.backend.model.AuthorizationRequestEntity;
+import com.demo.payment_service.backend.model.MerchantEntity;
 import com.demo.payment_service.backend.repository.AuthorizationRequestRepository;
 import com.demo.payment_service.common.constants.AuthResponseCode;
 import com.demo.payment_service.common.constants.AuthStatus;
@@ -29,19 +30,23 @@ public class PaymentService {
     private final RSAPrivateKey backendPrivateKey;
     private final ObjectMapper objectMapper;
     private final IdempotencyService idempotencyService;
+    private final MerchantValidationService merchantValidationService;
     private final CardValidationService cardValidationService;
+
 
     public PaymentService(
             AuthorizationRequestRepository authRepository,
             RSAPrivateKey backendPrivateKey,
             ObjectMapper objectMapper,
             IdempotencyService idempotencyService,
+            MerchantValidationService merchantValidationService,
             CardValidationService cardValidationService
     ) {
         this.authRepository = authRepository;
         this.backendPrivateKey = backendPrivateKey;
         this.objectMapper = objectMapper;
         this.idempotencyService = idempotencyService;
+        this.merchantValidationService = merchantValidationService;
         this.cardValidationService = cardValidationService;
     }
 
@@ -53,6 +58,13 @@ public class PaymentService {
      * @return
      */
     public ResponseEntity<ApiResponse> authorize(String encryptedPayload) {
+        // TODO: Sleep for simulation of server delay. To be Deleted.
+        try {
+            Thread.sleep(1000);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+
         // 1. Generate and record request ID with encrypted payload
         String requestId = UUID.randomUUID().toString();
         String correlationId = UUID.randomUUID().toString();
@@ -63,14 +75,6 @@ public class PaymentService {
                 .correlationId(correlationId)
                 .encryptedPayload(encryptedPayload)
                 .build());
-        // TODO record request ID
-
-        // TODO: Sleep for simulation of server delay. To be Deleted.
-        try {
-            Thread.sleep(1000);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
 
         // 2. Decrypt incoming payment request using private key and get the PaymentRequest
         String jsonRequest = CryptoUtil.decryptPayload(requestId, encryptedPayload, backendPrivateKey);
@@ -98,8 +102,13 @@ public class PaymentService {
 
         // TODO call idempotencyService.releaseLock() whenever exception occurs or process stops before external API calls for auth
 
-        // 4. Validate request & card
+        // 4. Validate merchant
+        System.out.println("merchant *********** ");
+        MerchantEntity merchant = merchantValidationService.validate(requestId, request);
+        System.out.println("merchant = " + merchant.getMerchantId());
+        // 5. Validate request & card
         ValidatedCardInfo validatedCardInfo = cardValidationService.validate(requestId, request);
+
 
         // TODO: implement the remaining authorization logic
         // Confirm routing

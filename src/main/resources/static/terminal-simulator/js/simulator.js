@@ -23,7 +23,7 @@ const cardData = {
 const transactionData = {
     currency: "USD",
     terminalId: "TERM000001",
-    merchantId: "MERCHANT0001"
+    merchantId: "MER000001"
 };
 
 const backendPublicKey = `-----BEGIN PUBLIC KEY-----
