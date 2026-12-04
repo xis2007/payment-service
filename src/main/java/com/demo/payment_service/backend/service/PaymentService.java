@@ -6,19 +6,14 @@ import com.demo.payment_service.backend.model.MerchantEntity;
 import com.demo.payment_service.common.constants.AuthResponseCode;
 import com.demo.payment_service.common.constants.AuthStatus;
 import com.demo.payment_service.common.constants.Currency;
-import com.demo.payment_service.common.crypto.CryptoUtil;
 import com.demo.payment_service.common.dto.ApiResponse;
 import com.demo.payment_service.common.dto.AuthorizationRequest;
 import com.demo.payment_service.common.dto.AuthorizationResponse;
 import com.demo.payment_service.common.dto.ValidatedCardInfo;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.ObjectMapper;
 
 import java.math.BigDecimal;
-import java.security.interfaces.RSAPrivateKey;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -30,7 +25,6 @@ public class PaymentService {
     private final MerchantValidationService merchantValidationService;
     private final CardValidationService cardValidationService;
     private final AuditService auditService;
-
 
     public PaymentService(
             AuthPayloadParser authPayloadParser,
@@ -56,7 +50,7 @@ public class PaymentService {
     public ResponseEntity<ApiResponse> authorize(String encryptedPayload) {
         // TODO: Sleep for simulation of server delay. To be Deleted.
         try {
-            Thread.sleep(1000);
+            Thread.sleep(500);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
@@ -87,16 +81,25 @@ public class PaymentService {
         System.out.println("merchant *********** ");
         MerchantEntity merchant = merchantValidationService.validate(requestId, request);
         System.out.println("merchant = " + merchant.getMerchantId());
+
         // 5. Validate request & card
         ValidatedCardInfo validatedCardInfo = cardValidationService.validate(requestId, request);
 
+        // The following assumptions are made to scope this project:
+        // BIN and Scheme Identification is excluded. Assume all cards are issued from the same bank.
+        // Tokenization / Card Reference is excluded. Assume masked PAN is secure enough.
+        // Fraud and Risk Assessment is excluded. Assume the transaction is secure.
+        // 3DS verification is excluded. Assume the transaction is safe.
+        // Any other subsystems meant to make the transaction secure all all excluded. The next step will go straight
+        // to create an authorization transaction and send it to the card network / issuer for authorization.
+
 
         // TODO: implement the remaining authorization logic
-        // Confirm routing
         // Creating the transaction.
-        // Processing authorization.
-        // Persisting the result.
-        // Returning either PaymentResponse or ErrorResponse.
+        // Send the authorization to the card network.
+        // Get the issuer authorization response
+        // Transaction logging for settlement
+        // Send terminal the authorization response
 
 
         // Finally, save response in Redis for future retries & return
