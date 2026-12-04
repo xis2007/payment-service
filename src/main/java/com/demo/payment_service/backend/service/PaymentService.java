@@ -1,15 +1,14 @@
 package com.demo.payment_service.backend.service;
 
-import com.demo.payment_service.backend.exception.AuthorizationException;
 import com.demo.payment_service.backend.helper.AuthPayloadParser;
+import com.demo.payment_service.backend.model.AuthorizationTransactionEntity;
 import com.demo.payment_service.backend.model.MerchantEntity;
 import com.demo.payment_service.common.constants.AuthResponseCode;
 import com.demo.payment_service.common.constants.AuthStatus;
 import com.demo.payment_service.common.constants.Currency;
-import com.demo.payment_service.common.dto.ApiResponse;
-import com.demo.payment_service.common.dto.AuthorizationRequest;
-import com.demo.payment_service.common.dto.AuthorizationResponse;
-import com.demo.payment_service.common.dto.ValidatedCardInfo;
+import com.demo.payment_service.common.dto.*;
+import com.demo.payment_service.common.mapper.AuthorizationTransactionMapper;
+import com.demo.payment_service.common.mapper.NetworkAuthorizationMapper;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 
@@ -20,24 +19,31 @@ import java.util.UUID;
 
 @Service
 public class PaymentService {
-    private final AuthPayloadParser authPayloadParser;
     private final IdempotencyService idempotencyService;
     private final MerchantValidationService merchantValidationService;
     private final CardValidationService cardValidationService;
     private final AuditService auditService;
 
+    private final AuthPayloadParser authPayloadParser;
+    AuthorizationTransactionMapper authTransactionMapper;
+    NetworkAuthorizationMapper networkAuthorizationMapper;
+
     public PaymentService(
-            AuthPayloadParser authPayloadParser,
             IdempotencyService idempotencyService,
             MerchantValidationService merchantValidationService,
             CardValidationService cardValidationService,
-            AuditService auditService
+            AuditService auditService,
+            AuthPayloadParser authPayloadParser,
+            AuthorizationTransactionMapper authTransactionMapper,
+            NetworkAuthorizationMapper networkAuthorizationMapper
     ) {
-        this.authPayloadParser = authPayloadParser;
         this.idempotencyService = idempotencyService;
         this.merchantValidationService = merchantValidationService;
         this.cardValidationService = cardValidationService;
         this.auditService = auditService;
+        this.authPayloadParser = authPayloadParser;
+        this.authTransactionMapper = authTransactionMapper;
+        this.networkAuthorizationMapper = networkAuthorizationMapper;
     }
 
     /**
@@ -95,7 +101,15 @@ public class PaymentService {
 
 
         // TODO: implement the remaining authorization logic
-        // Creating the transaction.
+        // 6. Creating the transaction
+        AuthorizationTransactionEntity transaction =
+                authTransactionMapper.toEntity(requestId, correlationId, request, validatedCardInfo);
+        auditService.recordNewAuthTransaction(transaction);
+
+        NetworkAuthorizationRequest networkRequest =
+                networkAuthorizationMapper.toNetworkRequest(requestId, correlationId, transaction, request);
+
+
         // Send the authorization to the card network.
         // Get the issuer authorization response
         // Transaction logging for settlement

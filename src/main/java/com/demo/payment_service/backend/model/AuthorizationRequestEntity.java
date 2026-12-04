@@ -1,7 +1,9 @@
 package com.demo.payment_service.backend.model;
 
 import jakarta.persistence.*;
+import lombok.Getter;
 
+@Getter
 @Entity
 @Table(name = "authorization_request")
 public class AuthorizationRequestEntity {
@@ -32,28 +34,12 @@ public class AuthorizationRequestEntity {
         return new Builder();
     }
 
-    public Long getId() {
-        return id;
-    }
-
-    public String getRequestId() {
-        return requestId;
-    }
-
     public void setRequestId(String authorizationId) {
         this.requestId = authorizationId;
     }
 
-    public String getCorrelationId() {
-        return correlationId;
-    }
-
     public void setCorrelationId(String correlationId) {
         this.correlationId = correlationId;
-    }
-
-    public String getEncryptedPayload() {
-        return encryptedPayload;
     }
 
     public void setEncryptedPayload(String encryptedPayload) {

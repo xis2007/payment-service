@@ -8,6 +8,8 @@ import com.demo.payment_service.common.dto.ApiResponse;
 import com.demo.payment_service.common.dto.AuthorizationRequest;
 import com.demo.payment_service.common.dto.AuthorizationResponse;
 import com.demo.payment_service.common.dto.ValidatedCardInfo;
+import com.demo.payment_service.common.mapper.AuthorizationTransactionMapper;
+import com.demo.payment_service.common.mapper.NetworkAuthorizationMapper;
 import com.nimbusds.jose.JOSEException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -52,6 +54,12 @@ class PaymentServiceTest {
 
     @Mock
     private AuditService auditService;
+
+    @Mock
+    private AuthorizationTransactionMapper authTransactionMapper;
+
+    @Mock
+    private NetworkAuthorizationMapper networkAuthorizationMapper;
 
     @InjectMocks
     private PaymentService paymentService;
