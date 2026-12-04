@@ -1,9 +1,7 @@
 package com.demo.payment_service.backend.service;
 
 import com.demo.payment_service.backend.exception.AuthorizationException;
-import com.demo.payment_service.backend.model.AuthorizationRequestEntity;
 import com.demo.payment_service.backend.model.MerchantEntity;
-import com.demo.payment_service.backend.repository.AuthorizationRequestRepository;
 import com.demo.payment_service.common.constants.AuthResponseCode;
 import com.demo.payment_service.common.constants.AuthStatus;
 import com.demo.payment_service.common.constants.Currency;
@@ -26,28 +24,28 @@ import java.util.UUID;
 
 @Service
 public class PaymentService {
-    private final AuthorizationRequestRepository authRepository;
     private final RSAPrivateKey backendPrivateKey;
     private final ObjectMapper objectMapper;
     private final IdempotencyService idempotencyService;
     private final MerchantValidationService merchantValidationService;
     private final CardValidationService cardValidationService;
+    private final AuditService auditService;
 
 
     public PaymentService(
-            AuthorizationRequestRepository authRepository,
             RSAPrivateKey backendPrivateKey,
             ObjectMapper objectMapper,
             IdempotencyService idempotencyService,
             MerchantValidationService merchantValidationService,
-            CardValidationService cardValidationService
+            CardValidationService cardValidationService,
+            AuditService auditService
     ) {
-        this.authRepository = authRepository;
         this.backendPrivateKey = backendPrivateKey;
         this.objectMapper = objectMapper;
         this.idempotencyService = idempotencyService;
         this.merchantValidationService = merchantValidationService;
         this.cardValidationService = cardValidationService;
+        this.auditService = auditService;
     }
 
     /**
@@ -70,11 +68,7 @@ public class PaymentService {
         String correlationId = UUID.randomUUID().toString();
 
         // Record incoming request
-        authRepository.save(AuthorizationRequestEntity.builder()
-                .requestId(requestId)
-                .correlationId(correlationId)
-                .encryptedPayload(encryptedPayload)
-                .build());
+        auditService.recordNewAuthRequest(requestId, correlationId, encryptedPayload);
 
         // 2. Decrypt incoming payment request using private key and get the PaymentRequest
         String jsonRequest = CryptoUtil.decryptPayload(requestId, encryptedPayload, backendPrivateKey);

@@ -1,9 +1,7 @@
 package com.demo.payment_service.backend.service;
 
-import com.demo.payment_service.common.constants.AuthResponseCode;
-import com.demo.payment_service.common.constants.AuthStatus;
-import com.demo.payment_service.common.constants.CardBrand;
-import com.demo.payment_service.common.constants.Currency;
+import com.demo.payment_service.backend.model.MerchantEntity;
+import com.demo.payment_service.common.constants.*;
 import com.demo.payment_service.common.crypto.CryptoUtil;
 import com.demo.payment_service.common.dto.ApiResponse;
 import com.demo.payment_service.common.dto.AuthorizationRequest;
@@ -29,8 +27,8 @@ import java.security.interfaces.RSAPublicKey;
 import java.util.Optional;
 
 import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -43,7 +41,13 @@ class PaymentServiceTest {
     private IdempotencyService idempotencyService;
 
     @Mock
+    private MerchantValidationService merchantValidationService;
+
+    @Mock
     private CardValidationService cardValidationService;
+
+    @Mock
+    private AuditService auditService;
 
     @InjectMocks
     private PaymentService paymentService;
@@ -80,8 +84,17 @@ class PaymentServiceTest {
         String plainJson = objectMapper.writeValueAsString(request);
         String encryptedString = CryptoUtil.encryptPayload(requestId, plainJson, testPublicKey);
         String expectedKey = "idem:MERCH-12345:IDEM0001";
+        MerchantEntity mockMerchant = MerchantEntity.builder()
+                .merchantId("MER123456")
+                .merchantName("Test Merchant")
+                .status(MerchantStatus.ACTIVE)
+                .mcc(MerchantCategoryCode.RESTAURANTS)
+                .currency(Currency.USD)
+                .build();
         when(idempotencyService.generateKey(anyString(), any(AuthorizationRequest.class))).thenReturn(expectedKey);
         when(idempotencyService.checkAndLock(anyString(), anyString())).thenReturn(Optional.empty());
+        when(merchantValidationService.validate(anyString(), any(AuthorizationRequest.class)))
+                .thenReturn(mockMerchant);
         when(cardValidationService.validate(anyString(), any(AuthorizationRequest.class))).thenReturn(new ValidatedCardInfo(
                 "411111******1234",
                 "1234",
@@ -107,5 +120,6 @@ class PaymentServiceTest {
         assertThat(authorizationResponse.currency()).isEqualTo(Currency.USD.toString());
         assertThat(authorizationResponse.maskedCardNumber()).isEqualTo("****-****-****-1234");
         assertThat(authorizationResponse.timestamp()).isNotNull();
+        verify(auditService).recordNewAuthRequest(anyString(), anyString(), eq(encryptedString));
     }
 }
