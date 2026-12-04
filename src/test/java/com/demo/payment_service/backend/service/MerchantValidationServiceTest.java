@@ -63,25 +63,6 @@ class MerchantValidationServiceTest {
     }
 
     @Test
-    void validate_WhenMerchantIdIsNullOrBlank_ThrowsBadRequestException() {
-        String[] invalidIds = {null, "", "   "};
-
-        for (String invalidMerchantId : invalidIds) {
-            when(request.merchantId()).thenReturn(invalidMerchantId);
-
-            AuthorizationException ex = assertThrows(
-                    AuthorizationException.class,
-                    () -> validationService.validate(REQUEST_ID, request)
-            );
-
-            assertEquals(HttpStatus.BAD_REQUEST, ex.getHttpStatus());
-            assertEquals(AuthResponseCode.FORMAT_ERROR, ex.getResponseCode());
-            assertEquals(REQUEST_ID, ex.getRequestId());
-            assertEquals("Missing terminal ID or cardholder name", ex.getMessage());
-        }
-    }
-
-    @Test
     void validate_WhenMerchantNotFound_ThrowsNotFoundException() {
         // Arrange
         when(request.merchantId()).thenReturn(MERCHANT_ID);

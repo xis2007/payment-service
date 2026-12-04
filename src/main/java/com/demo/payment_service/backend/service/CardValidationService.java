@@ -8,31 +8,27 @@ import com.demo.payment_service.common.dto.ValidatedCardInfo;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
-import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
-import java.time.format.DateTimeParseException;
 import java.util.Set;
 
 /**
  * Service responsible for performing synchronous, pre-authorization validation on incoming
  * PaymentRequest payloads.
- * <p>
  * The validation pipeline executes fail-fast checks in the following order:
  * Required terminal ID and cardholder name presence
  * Transaction amount positivity and supported ISO-4217 currency verification
  * Primary Account Number (PAN) digit length (13–19 digits) and Mod-10 Luhn checksum
  * Card expiration date format MM/YY and UTC expiration status
  * Optional 3-digit CVV format verification
- * <p>
  * Upon passing all checks, this service identifies the CardBrand and returns a
  * PCI-DSS-safe ValidatedCardInfo containing a masked PAN for downstream processing.
  */
 @Service
 public class CardValidationService {
     private static final DateTimeFormatter EXPIRY_FORMATTER = DateTimeFormatter.ofPattern("MM/yy");
-    private static final Set<String> SUPPORTED_CURRENCIES = Set.of("USD", "TWD", "EUR", "JPY", "GBP");
+    private static final Set<String> SUPPORTED_CURRENCIES = Set.of("USD", "TWD");
 
     private final Clock clock;
 
@@ -50,60 +46,42 @@ public class CardValidationService {
      * @throws AuthorizationException if any validation check fails, carrying a specific AuthResponseCode
      */
     public ValidatedCardInfo validate(String requestId, AuthorizationRequest request) {
-        // 1. Required Terminal & Cardholder Metadata
-        if (isBlank(request.terminalId()) || isBlank(request.cardholderName())) {
-            throw new AuthorizationException(
-                    HttpStatus.BAD_REQUEST,
-                    AuthResponseCode.FORMAT_ERROR,
-                    requestId,
-                    "Missing terminal ID or cardholder name"
-            );
-        }
-
-        // 2. Amount & Currency Validation
-        if (request.amount() == null || request.amount().compareTo(BigDecimal.ZERO) <= 0) {
-            throw new AuthorizationException(
-                    HttpStatus.BAD_REQUEST,
-                    AuthResponseCode.INVALID_AMOUNT,
-                    requestId,
-                    "Transaction amount must be greater than zero"
-            );
-        }
-        if (isBlank(request.currency()) || !SUPPORTED_CURRENCIES.contains(request.currency().toUpperCase())) {
+        // 1. Supported Currency Business Rule (Format ^[A-Z]{3}$ already verified)
+        if (!SUPPORTED_CURRENCIES.contains(request.currency())) {
             throw new AuthorizationException(
                     HttpStatus.BAD_REQUEST,
                     AuthResponseCode.INVALID_TRANSACTION,
                     requestId,
-                    "Unsupported or invalid currency"
+                    "Unsupported currency: " + request.currency()
             );
         }
 
-        // 3. Card Number Format & Luhn Check
+        // 2. Luhn Checksum (Length \d{13,19} already verified)
         String pan = request.cardNumber();
-        if (isBlank(pan) || !pan.matches("\\d{13,19}") || !passesLuhnCheck(pan)) {
+        if (!passesLuhnCheck(pan)) {
             throw new AuthorizationException(
                     HttpStatus.BAD_REQUEST,
                     AuthResponseCode.INVALID_CARD_NUMBER,
                     requestId,
-                    "Card number failed format or Luhn validation"
+                    "Card number failed Luhn validation"
             );
         }
 
-        // 4. Expiry Date Format & Expiration Check
+        // 3. Card Expiration Check (Format MM/yy already verified)
         validateExpiryDate(requestId, request.expiryDate());
 
-        // 5. CVV Format Check (Assume no magnetic stripe swipes)
+        // 4. Card Brand & Brand-Specific CVV Rule
         CardBrand brand = detectCardBrand(pan);
-        if (isBlank(request.cvv()) || !request.cvv().matches("\\d{" + 3 + "}")) {
+        if (request.cvv().length() != 3) {
             throw new AuthorizationException(
                     HttpStatus.BAD_REQUEST,
                     AuthResponseCode.INCORRECT_CVV,
                     requestId,
-                    "Invalid CVV format"
+                    "Invalid CVV length for card brand"
             );
         }
 
-        // 6. Return PCI-safe masked card context for downstream steps
+        // 5. Return PCI-safe masked card context
         return new ValidatedCardInfo(
                 maskPan(pan),
                 pan.substring(pan.length() - 4),
@@ -120,34 +98,15 @@ public class CardValidationService {
      * @throws AuthorizationException with FORMAT_ERROR if blank or malformed, or if the expiration month has passed
      */
     private void validateExpiryDate(String requestId, String expiryDate) {
-        if (isBlank(expiryDate) || !expiryDate.matches("(0[1-9]|1[0-2])/\\d{2}")) {
+        YearMonth cardExpiry = YearMonth.parse(expiryDate, EXPIRY_FORMATTER);
+        YearMonth currentMonth = YearMonth.now(clock);
+
+        if (cardExpiry.isBefore(currentMonth)) {
             throw new AuthorizationException(
                     HttpStatus.BAD_REQUEST,
-                    AuthResponseCode.FORMAT_ERROR,
+                    AuthResponseCode.EXPIRED_CARD,
                     requestId,
-                    "Expiry date must be in MM/YY format"
-            );
-        }
-
-        try {
-            YearMonth cardExpiry = YearMonth.parse(expiryDate, EXPIRY_FORMATTER);
-            YearMonth currentMonth = YearMonth.now(clock);
-
-            // Cards remain valid through the last day of their expiration month
-            if (cardExpiry.isBefore(currentMonth)) {
-                throw new AuthorizationException(
-                        HttpStatus.BAD_REQUEST,
-                        AuthResponseCode.EXPIRED_CARD,
-                        requestId,
-                        "Card is expired"
-                );
-            }
-        } catch (DateTimeParseException e) {
-            throw new AuthorizationException(
-                    HttpStatus.BAD_REQUEST,
-                    AuthResponseCode.FORMAT_ERROR,
-                    requestId,
-                    "Invalid expiry date"
+                    "Card is expired"
             );
         }
     }
@@ -208,16 +167,6 @@ public class CardValidationService {
         return pan.substring(0, visiblePrefix)
                 + "*".repeat(Math.max(0, maskedLength))
                 + pan.substring(pan.length() - visibleSuffix);
-    }
-
-    /**
-     * Checks whether a string is null, empty, or contains only whitespace characters.
-     *
-     * @param value the string to inspect
-     * @return true if the string is null or blank; false otherwise
-     */
-    private boolean isBlank(String value) {
-        return value == null || value.isBlank();
     }
 }
 

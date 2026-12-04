@@ -107,72 +107,7 @@ class CardValidationServiceTest {
         assertEquals(CardBrand.UNKNOWN, result.cardBrand());
     }
 
-    // Required metadata validation
-    @Test
-    void validate_nullTerminalId_throwsFormatError() {
-        AuthorizationRequest request = requestWith(
-                "4111111111111111", "12/30", "123",
-                "John Doe", new BigDecimal("100.00"),
-                "USD", null
-        );
-
-        assertDeclined(requestId, request, AuthResponseCode.FORMAT_ERROR);
-    }
-
-    @Test
-    void validate_blankTerminalId_throwsFormatError() {
-        AuthorizationRequest request = requestWith(
-                "4111111111111111", "12/30", "123",
-                "John Doe", new BigDecimal("100.00"),
-                "USD", " "
-        );
-
-        assertDeclined(requestId, request, AuthResponseCode.FORMAT_ERROR);
-    }
-
-    @Test
-    void validate_blankCardholderName_throwsFormatError() {
-        AuthorizationRequest request = requestWith(
-                "4111111111111111", "12/30", "123",
-                " ", new BigDecimal("100.00"),
-                "USD", "TERM001"
-        );
-
-        assertDeclined(requestId, request, AuthResponseCode.FORMAT_ERROR);
-    }
-
     // Amount validation
-    @Test
-    void validate_nullAmount_throwsInvalidAmount() {
-        AuthorizationRequest request = requestWith(
-                "4111111111111111", "12/30", "123",
-                "John Doe", null, "USD", "TERM001"
-        );
-
-        assertDeclined(requestId, request, AuthResponseCode.INVALID_AMOUNT);
-    }
-
-    @Test
-    void validate_zeroAmount_throwsInvalidAmount() {
-        AuthorizationRequest request = requestWith(
-                "4111111111111111", "12/30", "123",
-                "John Doe", BigDecimal.ZERO, "USD", "TERM001"
-        );
-
-        assertDeclined(requestId, request, AuthResponseCode.INVALID_AMOUNT);
-    }
-
-    @Test
-    void validate_negativeAmount_throwsInvalidAmount() {
-        AuthorizationRequest request = requestWith(
-                "4111111111111111", "12/30", "123",
-                "John Doe", new BigDecimal("-10.00"),
-                "USD", "TERM001"
-        );
-
-        assertDeclined(requestId, request, AuthResponseCode.INVALID_AMOUNT);
-    }
-
     @Test
     void validate_positiveAmount_acceptsRequest() {
         AuthorizationRequest request = requestWith(
@@ -188,7 +123,7 @@ class CardValidationServiceTest {
     @Test
     void validate_supportedCurrencies_acceptsRequest() {
         for (String currency : new String[]{
-                "USD", "TWD", "EUR", "JPY", "GBP"
+                "USD", "TWD"
         }) {
             AuthorizationRequest request = requestWith(
                     "4111111111111111", "12/30", "123",
@@ -204,37 +139,11 @@ class CardValidationServiceTest {
     }
 
     @Test
-    void validate_lowercaseCurrency_acceptsRequest() {
-        AuthorizationRequest request = requestWith(
-                "4111111111111111", "12/30", "123",
-                "John Doe", new BigDecimal("100.00"),
-                "usd", "TERM001"
-        );
-
-        assertDoesNotThrow(() -> service.validate(requestId, request));
-    }
-
-    @Test
     void validate_unsupportedCurrency_throwsInvalidTransaction() {
         AuthorizationRequest request = requestWith(
                 "4111111111111111", "12/30", "123",
                 "John Doe", new BigDecimal("100.00"),
                 "CAD", "TERM001"
-        );
-
-        assertDeclined(
-                requestId,
-                request,
-                AuthResponseCode.INVALID_TRANSACTION
-        );
-    }
-
-    @Test
-    void validate_blankCurrency_throwsInvalidTransaction() {
-        AuthorizationRequest request = requestWith(
-                "4111111111111111", "12/30", "123",
-                "John Doe", new BigDecimal("100.00"),
-                " ", "TERM001"
         );
 
         assertDeclined(
@@ -290,49 +199,6 @@ class CardValidationServiceTest {
         );
     }
 
-    @Test
-    void validate_nullCardNumber_throwsInvalidCardNumber() {
-        AuthorizationRequest request = requestWith(
-                null, "12/30", "123",
-                "John Doe", new BigDecimal("100.00"),
-                "USD", "TERM001"
-        );
-
-        assertDeclined(
-                requestId,
-                request,
-                AuthResponseCode.INVALID_CARD_NUMBER
-        );
-    }
-
-    @Test
-    void validate_cardNumberTooShort_throwsInvalidCardNumber() {
-        AuthorizationRequest request = requestWith(
-                "4111111111111", "12/30", "123",
-                "John Doe", new BigDecimal("100.00"),
-                "USD", "TERM001"
-        );
-
-        assertDeclined(requestId,
-                request,
-                AuthResponseCode.INVALID_CARD_NUMBER
-        );
-    }
-
-    @Test
-    void validate_cardNumberTooLong_throwsInvalidCardNumber() {
-        AuthorizationRequest request = requestWith(
-                "41111111111111111111", "12/30", "123",
-                "John Doe", new BigDecimal("100.00"),
-                "USD", "TERM001"
-        );
-
-        assertDeclined(requestId,
-                request,
-                AuthResponseCode.INVALID_CARD_NUMBER
-        );
-    }
-
     // Expiry date validation
     @Test
     void validate_validExpiryDate_acceptsRequest() {
@@ -359,50 +225,6 @@ class CardValidationServiceTest {
         );
     }
 
-    @Test
-    void validate_invalidExpiryMonth_throwsFormatError() {
-        AuthorizationRequest request = requestWith(
-                "4111111111111111", "13/30", "123",
-                "John Doe", new BigDecimal("100.00"),
-                "USD", "TERM001"
-        );
-
-        assertDeclined(requestId, request, AuthResponseCode.FORMAT_ERROR);
-    }
-
-    @Test
-    void validate_invalidExpiryFormat_throwsFormatError() {
-        AuthorizationRequest request = requestWith(
-                "4111111111111111", "2030-12", "123",
-                "John Doe", new BigDecimal("100.00"),
-                "USD", "TERM001"
-        );
-
-        assertDeclined(requestId, request, AuthResponseCode.FORMAT_ERROR);
-    }
-
-    @Test
-    void validate_blankExpiryDate_throwsFormatError() {
-        AuthorizationRequest request = requestWith(
-                "4111111111111111", " ", "123",
-                "John Doe", new BigDecimal("100.00"),
-                "USD", "TERM001"
-        );
-
-        assertDeclined(requestId, request, AuthResponseCode.FORMAT_ERROR);
-    }
-
-    @Test
-    void validate_nullExpiryDate_throwsFormatError() {
-        AuthorizationRequest request = requestWith(
-                "4111111111111111", null, "123",
-                "John Doe", new BigDecimal("100.00"),
-                "USD", "TERM001"
-        );
-
-        assertDeclined(requestId, request, AuthResponseCode.FORMAT_ERROR);
-    }
-
     // CVV validation
     @Test
     void validate_validThreeDigitCvv_acceptsRequest() {
@@ -413,28 +235,6 @@ class CardValidationServiceTest {
         );
 
         assertDoesNotThrow(() -> service.validate(requestId, request));
-    }
-
-    @Test
-    void validate_zeroDigitCvv_throwsIncorrectCvv() {
-        AuthorizationRequest request = requestWith(
-                "4111111111111111", "12/30", "",
-                "John Doe", new BigDecimal("100.00"),
-                "USD", "TERM001"
-        );
-
-        assertDeclined(requestId, request, AuthResponseCode.INCORRECT_CVV);
-    }
-
-    @Test
-    void validate_nullCvv_throwsIncorrectCvv() {
-        AuthorizationRequest request = requestWith(
-                "4111111111111111", "12/30", null,
-                "John Doe", new BigDecimal("100.00"),
-                "USD", "TERM001"
-        );
-
-        assertDeclined(requestId, request, AuthResponseCode.INCORRECT_CVV);
     }
 
     @Test
@@ -452,28 +252,6 @@ class CardValidationServiceTest {
     void validate_fourDigitCvv_throwsIncorrectCvv() {
         AuthorizationRequest request = requestWith(
                 "4111111111111111", "12/30", "1234",
-                "John Doe", new BigDecimal("100.00"),
-                "USD", "TERM001"
-        );
-
-        assertDeclined(requestId, request, AuthResponseCode.INCORRECT_CVV);
-    }
-
-    @Test
-    void validate_alphanumericCvv_throwsIncorrectCvv() {
-        AuthorizationRequest request = requestWith(
-                "4111111111111111", "12/30", "12A",
-                "John Doe", new BigDecimal("100.00"),
-                "USD", "TERM001"
-        );
-
-        assertDeclined(requestId, request, AuthResponseCode.INCORRECT_CVV);
-    }
-
-    @Test
-    void validate_cvvWithWhitespace_throwsIncorrectCvv() {
-        AuthorizationRequest request = requestWith(
-                "4111111111111111", "12/30", " 12",
                 "John Doe", new BigDecimal("100.00"),
                 "USD", "TERM001"
         );

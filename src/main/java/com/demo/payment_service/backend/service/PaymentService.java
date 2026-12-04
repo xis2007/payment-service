@@ -1,6 +1,7 @@
 package com.demo.payment_service.backend.service;
 
 import com.demo.payment_service.backend.exception.AuthorizationException;
+import com.demo.payment_service.backend.helper.AuthPayloadParser;
 import com.demo.payment_service.backend.model.MerchantEntity;
 import com.demo.payment_service.common.constants.AuthResponseCode;
 import com.demo.payment_service.common.constants.AuthStatus;
@@ -24,8 +25,7 @@ import java.util.UUID;
 
 @Service
 public class PaymentService {
-    private final RSAPrivateKey backendPrivateKey;
-    private final ObjectMapper objectMapper;
+    private final AuthPayloadParser authPayloadParser;
     private final IdempotencyService idempotencyService;
     private final MerchantValidationService merchantValidationService;
     private final CardValidationService cardValidationService;
@@ -33,15 +33,13 @@ public class PaymentService {
 
 
     public PaymentService(
-            RSAPrivateKey backendPrivateKey,
-            ObjectMapper objectMapper,
+            AuthPayloadParser authPayloadParser,
             IdempotencyService idempotencyService,
             MerchantValidationService merchantValidationService,
             CardValidationService cardValidationService,
             AuditService auditService
     ) {
-        this.backendPrivateKey = backendPrivateKey;
-        this.objectMapper = objectMapper;
+        this.authPayloadParser = authPayloadParser;
         this.idempotencyService = idempotencyService;
         this.merchantValidationService = merchantValidationService;
         this.cardValidationService = cardValidationService;
@@ -71,18 +69,7 @@ public class PaymentService {
         auditService.recordNewAuthRequest(requestId, correlationId, encryptedPayload);
 
         // 2. Decrypt incoming payment request using private key and get the PaymentRequest
-        String jsonRequest = CryptoUtil.decryptPayload(requestId, encryptedPayload, backendPrivateKey);
-        AuthorizationRequest request;
-        try {
-            request = objectMapper.readValue(jsonRequest, AuthorizationRequest.class);
-        } catch (JacksonException e) {
-            throw new AuthorizationException(
-                    HttpStatus.BAD_REQUEST,
-                    AuthResponseCode.FORMAT_ERROR,
-                    requestId,
-                    "Invalid or incomplete request format"
-            );
-        }
+        AuthorizationRequest request = authPayloadParser.decryptAndParse(requestId, encryptedPayload);
 
         // 3. Idempotency Check
         String idemKey = idempotencyService.generateKey(requestId, request);

@@ -1,5 +1,6 @@
 package com.demo.payment_service.backend.service;
 
+import com.demo.payment_service.backend.helper.AuthPayloadParser;
 import com.demo.payment_service.backend.model.MerchantEntity;
 import com.demo.payment_service.common.constants.*;
 import com.demo.payment_service.common.crypto.CryptoUtil;
@@ -47,29 +48,18 @@ class PaymentServiceTest {
     private CardValidationService cardValidationService;
 
     @Mock
+    private AuthPayloadParser authPayloadParser;
+
+    @Mock
     private AuditService auditService;
 
     @InjectMocks
     private PaymentService paymentService;
 
-    @BeforeEach
-    void setUp() throws Exception {
-        KeyPairGenerator keyGen = KeyPairGenerator.getInstance("RSA");
-        keyGen.initialize(2048);
-        KeyPair keyPair = keyGen.generateKeyPair();
-
-        RSAPrivateKey testPrivateKey = (RSAPrivateKey) keyPair.getPrivate();
-        testPublicKey = (RSAPublicKey) keyPair.getPublic();
-        objectMapper = new ObjectMapper();
-
-        // Assign the real objects into paymentService after @InjectMocks creates it
-        ReflectionTestUtils.setField(paymentService, "backendPrivateKey", testPrivateKey);
-        ReflectionTestUtils.setField(paymentService, "objectMapper", objectMapper);
-    }
-
     @Test
-    void authorize_shouldReturnApprovedPaymentResponse() throws JOSEException {
+    void authorize_shouldReturnApprovedPaymentResponse() {
         // Arrange
+        String encryptedString = "dummy.encrypted.jwe.payload";
         AuthorizationRequest request = new AuthorizationRequest(
                 "4111111111111234",
                 "12/99",
@@ -81,8 +71,6 @@ class PaymentServiceTest {
                 "MERCH-12345",
                 "IDEM0001"
         );
-        String plainJson = objectMapper.writeValueAsString(request);
-        String encryptedString = CryptoUtil.encryptPayload(requestId, plainJson, testPublicKey);
         String expectedKey = "idem:MERCH-12345:IDEM0001";
         MerchantEntity mockMerchant = MerchantEntity.builder()
                 .merchantId("MER123456")
@@ -91,15 +79,21 @@ class PaymentServiceTest {
                 .mcc(MerchantCategoryCode.RESTAURANTS)
                 .currency(Currency.USD)
                 .build();
-        when(idempotencyService.generateKey(anyString(), any(AuthorizationRequest.class))).thenReturn(expectedKey);
-        when(idempotencyService.checkAndLock(anyString(), anyString())).thenReturn(Optional.empty());
-        when(merchantValidationService.validate(anyString(), any(AuthorizationRequest.class)))
+
+        when(authPayloadParser.decryptAndParse(anyString(), eq(encryptedString)))
+                .thenReturn(request);
+        when(idempotencyService.generateKey(anyString(), eq(request)))
+                .thenReturn(expectedKey);
+        when(idempotencyService.checkAndLock(anyString(), eq(expectedKey)))
+                .thenReturn(Optional.empty());
+        when(merchantValidationService.validate(anyString(), eq(request)))
                 .thenReturn(mockMerchant);
-        when(cardValidationService.validate(anyString(), any(AuthorizationRequest.class))).thenReturn(new ValidatedCardInfo(
-                "411111******1234",
-                "1234",
-                CardBrand.VISA
-        ));
+        when(cardValidationService.validate(anyString(), eq(request)))
+                .thenReturn(new ValidatedCardInfo(
+                        "411111******1234",
+                        "1234",
+                        CardBrand.VISA
+                ));
 
         // Act
         ResponseEntity<ApiResponse> response = paymentService.authorize(encryptedString);
@@ -111,7 +105,7 @@ class PaymentServiceTest {
         AuthorizationResponse authorizationResponse = (AuthorizationResponse) response.getBody();
 
         assertThat(authorizationResponse).isNotNull();
-        assertThat(authorizationResponse.transactionId()).isEqualTo("T123"); // Adjust getter if not a record
+        assertThat(authorizationResponse.transactionId()).isEqualTo("T123");
         assertThat(authorizationResponse.status()).isEqualTo(AuthStatus.AUTHORIZED.toString());
         assertThat(authorizationResponse.responseCode()).isEqualTo(AuthResponseCode.APPROVED.getCode());
         assertThat(authorizationResponse.authCode()).isEqualTo("A48291");
@@ -120,6 +114,8 @@ class PaymentServiceTest {
         assertThat(authorizationResponse.currency()).isEqualTo(Currency.USD.toString());
         assertThat(authorizationResponse.maskedCardNumber()).isEqualTo("****-****-****-1234");
         assertThat(authorizationResponse.timestamp()).isNotNull();
+
         verify(auditService).recordNewAuthRequest(anyString(), anyString(), eq(encryptedString));
+        verify(authPayloadParser).decryptAndParse(anyString(), eq(encryptedString));
     }
 }
