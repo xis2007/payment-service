@@ -1,5 +1,6 @@
 package com.demo.payment_service.backend.service;
 
+import com.demo.payment_service.backend.client.network.CardNetworkClient;
 import com.demo.payment_service.backend.helper.AuthPayloadParser;
 import com.demo.payment_service.backend.model.AuthorizationTransactionEntity;
 import com.demo.payment_service.backend.model.MerchantEntity;
@@ -24,6 +25,8 @@ public class PaymentService {
     private final CardValidationService cardValidationService;
     private final AuditService auditService;
 
+    private final CardNetworkClient carNetworkClient;
+
     private final AuthPayloadParser authPayloadParser;
     AuthorizationTransactionMapper authTransactionMapper;
     NetworkAuthorizationMapper networkAuthorizationMapper;
@@ -33,6 +36,7 @@ public class PaymentService {
             MerchantValidationService merchantValidationService,
             CardValidationService cardValidationService,
             AuditService auditService,
+            CardNetworkClient carNetworkClient,
             AuthPayloadParser authPayloadParser,
             AuthorizationTransactionMapper authTransactionMapper,
             NetworkAuthorizationMapper networkAuthorizationMapper
@@ -41,6 +45,7 @@ public class PaymentService {
         this.merchantValidationService = merchantValidationService;
         this.cardValidationService = cardValidationService;
         this.auditService = auditService;
+        this.carNetworkClient = carNetworkClient;
         this.authPayloadParser = authPayloadParser;
         this.authTransactionMapper = authTransactionMapper;
         this.networkAuthorizationMapper = networkAuthorizationMapper;
@@ -96,7 +101,7 @@ public class PaymentService {
         // Tokenization / Card Reference is excluded. Assume masked PAN is secure enough.
         // Fraud and Risk Assessment is excluded. Assume the transaction is secure.
         // 3DS verification is excluded. Assume the transaction is safe.
-        // Any other subsystems meant to make the transaction secure all all excluded. The next step will go straight
+        // Any other subsystems meant to make the transaction security are all excluded. The next step will go straight
         // to create an authorization transaction and send it to the card network / issuer for authorization.
 
 
@@ -106,12 +111,12 @@ public class PaymentService {
                 authTransactionMapper.toEntity(requestId, correlationId, request, validatedCardInfo);
         auditService.recordNewAuthTransaction(transaction);
 
+        // 7. Create and send authorization request to the card network for issuer authorization.
+        // WireMock is used to simulate the request. For simplicity purposes, the outbound requests are not encrypted.
         NetworkAuthorizationRequest networkRequest =
                 networkAuthorizationMapper.toNetworkRequest(requestId, correlationId, transaction, request);
+        NetworkAuthorizationResponse networkAuthResponse = carNetworkClient.authorize(networkRequest);
 
-
-        // Send the authorization to the card network.
-        // Get the issuer authorization response
         // Transaction logging for settlement
         // Send terminal the authorization response
 

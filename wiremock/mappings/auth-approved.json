@@ -1,0 +1,26 @@
+{
+  "priority": 10,
+  "request": {
+    "method": "POST",
+    "urlPath": "/api/v1/network/authorize"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "requestId": "{{jsonPath request.body '$.requestId'}}",
+      "transactionId": "{{jsonPath request.body '$.transactionId'}}",
+      "correlationId": "{{jsonPath request.body '$.correlationId'}}",
+      "networkReferenceId": "{{randomValue length=12 type='NUMERIC'}}",
+      "status": "APPROVED",
+      "responseCode": "00",
+      "responseMessage": "Approved or completed successfully",
+      "authorizationCode": "{{randomValue length=6 type='ALPHANUMERIC' uppercase=true}}",
+      "authorizedAmount": "{{jsonPath request.body '$.amount'}}",
+      "currency": "{{jsonPath request.body '$.currency'}}",
+      "processedAt": "{{now}}"
+    }
+  }
+}

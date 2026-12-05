@@ -10,5 +10,13 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
 
+  wiremock:
+    image: 'wiremock/wiremock:latest'
+    ports:
+      - '8081:8080'
+    volumes:
+      - ./wiremock:/home/wiremock
+    command: ["--global-response-templating", "--verbose"]
+
 volumes:
   postgres_data:

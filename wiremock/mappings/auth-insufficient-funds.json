@@ -1,0 +1,31 @@
+{
+  "priority": 1,
+  "request": {
+    "method": "POST",
+    "urlPath": "/api/v1/network/authorize",
+    "bodyPatterns": [
+      {
+        "matchesJsonPath": "$[?(@.cardNumber =~ /.*0051$/)]"
+      }
+    ]
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "requestId": "{{jsonPath request.body '$.requestId'}}",
+      "transactionId": "{{jsonPath request.body '$.transactionId'}}",
+      "correlationId": "{{jsonPath request.body '$.correlationId'}}",
+      "networkReferenceId": "{{randomValue length=12 type='NUMERIC'}}",
+      "status": "DECLINED",
+      "responseCode": "51",
+      "responseMessage": "Insufficient funds",
+      "authorizationCode": null,
+      "authorizedAmount": 0.00,
+      "currency": "{{jsonPath request.body '$.currency'}}",
+      "processedAt": "{{now}}"
+    }
+  }
+}
