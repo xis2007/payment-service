@@ -23,23 +23,28 @@ public class MerchantValidationService {
      * Validates that the authorization request merchant ID against the corresponding
      * MerchantEntity from the repository.
      *
-     * @param requestId    the unique identifier for tracking the current request
-     * @param request      the incoming authorization request containing the merchant ID
+     * @param requestId the unique identifier for tracking the current request
+     * @param request   the incoming authorization request containing the merchant ID
+     * @param idempotencyCallback   the callback to be invoked when an exception occurs to release the idempotency lock
      * @return the persisted MerchantEntity matching the request's merchant ID
      * @throws AuthorizationException if no matching merchant exists HttpStatus#NOT_FOUND
      */
     public MerchantEntity validate(
             String requestId,
-            AuthorizationRequest request
+            AuthorizationRequest request,
+            Runnable idempotencyCallback
     ) {
         return merchantRepo
                 .findById(request.merchantId())
-                .orElseThrow(() -> new AuthorizationException(
-                        HttpStatus.NOT_FOUND,
-                        AuthResponseCode.INVALID_MERCHANT,
-                        requestId,
-                        "Merchant not found"
-                ));
+                .orElseGet(() -> {
+                    idempotencyCallback.run();
+                    throw new AuthorizationException(
+                            HttpStatus.NOT_FOUND,
+                            AuthResponseCode.INVALID_MERCHANT,
+                            requestId,
+                            "Merchant not found"
+                    );
+                });
     }
 }
 

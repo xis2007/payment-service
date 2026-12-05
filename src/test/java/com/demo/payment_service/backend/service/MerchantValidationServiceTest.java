@@ -13,6 +13,7 @@ import com.demo.payment_service.common.dto.AuthorizationRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
@@ -24,6 +25,7 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 class MerchantValidationServiceTest {
 
+    @InjectMocks
     private MerchantValidationService validationService;
 
     @Mock
@@ -32,13 +34,10 @@ class MerchantValidationServiceTest {
     @Mock
     private AuthorizationRequest request;
 
+    private final Runnable idempotencyCallback = mock(Runnable.class);
+
     private static final String REQUEST_ID = "req-12345";
     private static final String MERCHANT_ID = "MER000001";
-
-    @BeforeEach
-    void setUp() {
-        validationService = new MerchantValidationService(merchantRepo);
-    }
 
     @Test
     void validate_WhenMerchantExists_ReturnsMerchantEntity() {
@@ -54,12 +53,13 @@ class MerchantValidationServiceTest {
         when(merchantRepo.findById(MERCHANT_ID)).thenReturn(Optional.of(expectedMerchant));
 
         // Act
-        MerchantEntity actualMerchant = validationService.validate(REQUEST_ID, request);
+        MerchantEntity actualMerchant = validationService.validate(REQUEST_ID, request, idempotencyCallback);
 
         // Assert
         assertNotNull(actualMerchant);
         assertSame(expectedMerchant, actualMerchant);
         verify(merchantRepo).findById(MERCHANT_ID);
+        verifyNoInteractions(idempotencyCallback);
     }
 
     @Test
@@ -71,7 +71,7 @@ class MerchantValidationServiceTest {
         // Act & Assert
         AuthorizationException ex = assertThrows(
                 AuthorizationException.class,
-                () -> validationService.validate(REQUEST_ID, request)
+                () -> validationService.validate(REQUEST_ID, request, idempotencyCallback)
         );
 
         // Verify exception details
@@ -81,5 +81,6 @@ class MerchantValidationServiceTest {
         assertEquals("Merchant not found", ex.getMessage());
 
         verify(merchantRepo).findById(MERCHANT_ID);
+        verify(idempotencyCallback).run();
     }
 }

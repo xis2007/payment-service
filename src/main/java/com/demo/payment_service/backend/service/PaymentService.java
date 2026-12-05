@@ -4,9 +4,7 @@ import com.demo.payment_service.backend.client.network.CardNetworkClient;
 import com.demo.payment_service.backend.helper.AuthPayloadParser;
 import com.demo.payment_service.backend.model.AuthorizationTransactionEntity;
 import com.demo.payment_service.backend.model.MerchantEntity;
-import com.demo.payment_service.common.constants.AuthResponseCode;
 import com.demo.payment_service.common.constants.AuthStatus;
-import com.demo.payment_service.common.constants.Currency;
 import com.demo.payment_service.common.dto.*;
 import com.demo.payment_service.common.mapper.AuthorizationResponseMapper;
 import com.demo.payment_service.common.mapper.AuthorizationTransactionMapper;
@@ -14,8 +12,6 @@ import com.demo.payment_service.common.mapper.NetworkAuthorizationMapper;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 
-import java.math.BigDecimal;
-import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -90,15 +86,19 @@ public class PaymentService {
             return ResponseEntity.ok().body(cachedResponse.get());
         }
 
-        // TODO call idempotencyService.releaseLock() whenever exception occurs or process stops before external API calls for auth
-
         // 4. Validate merchant
         System.out.println("merchant *********** ");
-        MerchantEntity merchant = merchantValidationService.validate(requestId, request);
+        MerchantEntity merchant = merchantValidationService.validate(requestId, request, () -> {
+            // Exception occurred, release the idempotency lock
+            idempotencyService.releaseLock(idemKey);
+        });
         System.out.println("merchant = " + merchant.getMerchantId());
 
         // 5. Validate request & card
-        ValidatedCardInfo validatedCardInfo = cardValidationService.validate(requestId, request);
+        ValidatedCardInfo validatedCardInfo = cardValidationService.validate(requestId, request, () -> {
+            // Exception occurred, release the idempotency lock
+            idempotencyService.releaseLock(idemKey);
+        });
 
         // The following assumptions are made to scope this project:
         // BIN and Scheme Identification is excluded. Assume all cards are issued from the same bank.
@@ -108,7 +108,6 @@ public class PaymentService {
         // Any other subsystems meant to make the transaction security are all excluded. The next step will go straight
         // to create an authorization transaction and send it to the card network / issuer for authorization.
 
-        // TODO: implement the remaining authorization logic
         // 6. Creating the transaction
         AuthorizationTransactionEntity transaction =
                 authTransactionMapper.toEntity(requestId, correlationId, request, validatedCardInfo);

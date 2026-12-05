@@ -45,9 +45,10 @@ public class CardValidationService {
      * @return a ValidatedCardInfo containing the masked PAN, last four digits, and detected CardBrand
      * @throws AuthorizationException if any validation check fails, carrying a specific AuthResponseCode
      */
-    public ValidatedCardInfo validate(String requestId, AuthorizationRequest request) {
+    public ValidatedCardInfo validate(String requestId, AuthorizationRequest request, Runnable idempotencyCallback) {
         // 1. Supported Currency Business Rule (Format ^[A-Z]{3}$ already verified)
         if (!SUPPORTED_CURRENCIES.contains(request.currency())) {
+            idempotencyCallback.run();
             throw new AuthorizationException(
                     HttpStatus.BAD_REQUEST,
                     AuthResponseCode.INVALID_TRANSACTION,
@@ -59,6 +60,7 @@ public class CardValidationService {
         // 2. Luhn Checksum (Length \d{13,19} already verified)
         String pan = request.cardNumber();
         if (!passesLuhnCheck(pan)) {
+            idempotencyCallback.run();
             throw new AuthorizationException(
                     HttpStatus.BAD_REQUEST,
                     AuthResponseCode.INVALID_CARD_NUMBER,
@@ -68,11 +70,12 @@ public class CardValidationService {
         }
 
         // 3. Card Expiration Check (Format MM/yy already verified)
-        validateExpiryDate(requestId, request.expiryDate());
+        validateExpiryDate(requestId, request.expiryDate(), idempotencyCallback);
 
         // 4. Card Brand & Brand-Specific CVV Rule
         CardBrand brand = detectCardBrand(pan);
         if (request.cvv().length() != 3) {
+            idempotencyCallback.run();
             throw new AuthorizationException(
                     HttpStatus.BAD_REQUEST,
                     AuthResponseCode.INCORRECT_CVV,
@@ -97,11 +100,12 @@ public class CardValidationService {
      * @param expiryDate the card expiration date string in {@code MM/yy} format
      * @throws AuthorizationException with FORMAT_ERROR if blank or malformed, or if the expiration month has passed
      */
-    private void validateExpiryDate(String requestId, String expiryDate) {
+    private void validateExpiryDate(String requestId, String expiryDate, Runnable idempotencyCallback) {
         YearMonth cardExpiry = YearMonth.parse(expiryDate, EXPIRY_FORMATTER);
         YearMonth currentMonth = YearMonth.now(clock);
 
         if (cardExpiry.isBefore(currentMonth)) {
+            idempotencyCallback.run();
             throw new AuthorizationException(
                     HttpStatus.BAD_REQUEST,
                     AuthResponseCode.EXPIRED_CARD,

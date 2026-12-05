@@ -136,9 +136,9 @@ class PaymentServiceTest {
                 .thenReturn(expectedKey);
         when(idempotencyService.checkAndLock(anyString(), eq(expectedKey)))
                 .thenReturn(Optional.empty());
-        when(merchantValidationService.validate(anyString(), eq(request)))
+        when(merchantValidationService.validate(anyString(), eq(request), any(Runnable.class)))
                 .thenReturn(mockMerchant);
-        when(cardValidationService.validate(anyString(), eq(request)))
+        when(cardValidationService.validate(anyString(), eq(request), any(Runnable.class)))
                 .thenReturn(validatedCardInfo);
         when(networkAuthorizationMapper.toNetworkRequest(anyString(), anyString(), any(), eq(request)))
                 .thenReturn(networkRequest);
@@ -236,9 +236,9 @@ class PaymentServiceTest {
                 .thenReturn(expectedKey);
         when(idempotencyService.checkAndLock(anyString(), eq(expectedKey)))
                 .thenReturn(Optional.empty());
-        when(merchantValidationService.validate(anyString(), eq(request)))
+        when(merchantValidationService.validate(anyString(), eq(request), any(Runnable.class)))
                 .thenReturn(mockMerchant);
-        when(cardValidationService.validate(anyString(), eq(request)))
+        when(cardValidationService.validate(anyString(), eq(request), any(Runnable.class)))
                 .thenReturn(validatedCardInfo);
         when(networkAuthorizationMapper.toNetworkRequest(anyString(), anyString(), any(), eq(request)))
                 .thenReturn(networkRequest);
