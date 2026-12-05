@@ -26,7 +26,7 @@ public record NetworkAuthorizationResponse(
 
         @NotBlank(message = "Response code is required")
         @Pattern(regexp = "^[0-9A-Z]{2,4}$", message = "Invalid response code format")
-        AuthResponseCode responseCode,
+        String responseCode,
 
         @Size(max = 255, message = "Response message must not exceed 255 characters")
         String responseMessage,

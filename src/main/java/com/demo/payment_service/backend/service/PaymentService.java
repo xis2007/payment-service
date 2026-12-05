@@ -8,6 +8,7 @@ import com.demo.payment_service.common.constants.AuthResponseCode;
 import com.demo.payment_service.common.constants.AuthStatus;
 import com.demo.payment_service.common.constants.Currency;
 import com.demo.payment_service.common.dto.*;
+import com.demo.payment_service.common.mapper.AuthorizationResponseMapper;
 import com.demo.payment_service.common.mapper.AuthorizationTransactionMapper;
 import com.demo.payment_service.common.mapper.NetworkAuthorizationMapper;
 import org.springframework.http.ResponseEntity;
@@ -28,8 +29,9 @@ public class PaymentService {
     private final CardNetworkClient carNetworkClient;
 
     private final AuthPayloadParser authPayloadParser;
-    AuthorizationTransactionMapper authTransactionMapper;
-    NetworkAuthorizationMapper networkAuthorizationMapper;
+    private final AuthorizationTransactionMapper authTransactionMapper;
+    private final NetworkAuthorizationMapper networkAuthorizationMapper;
+    private final AuthorizationResponseMapper authorizationResponseMapper;
 
     public PaymentService(
             IdempotencyService idempotencyService,
@@ -39,7 +41,8 @@ public class PaymentService {
             CardNetworkClient carNetworkClient,
             AuthPayloadParser authPayloadParser,
             AuthorizationTransactionMapper authTransactionMapper,
-            NetworkAuthorizationMapper networkAuthorizationMapper
+            NetworkAuthorizationMapper networkAuthorizationMapper,
+            AuthorizationResponseMapper authorizationResponseMapper
     ) {
         this.idempotencyService = idempotencyService;
         this.merchantValidationService = merchantValidationService;
@@ -49,6 +52,7 @@ public class PaymentService {
         this.authPayloadParser = authPayloadParser;
         this.authTransactionMapper = authTransactionMapper;
         this.networkAuthorizationMapper = networkAuthorizationMapper;
+        this.authorizationResponseMapper = authorizationResponseMapper;
     }
 
     /**
@@ -104,7 +108,6 @@ public class PaymentService {
         // Any other subsystems meant to make the transaction security are all excluded. The next step will go straight
         // to create an authorization transaction and send it to the card network / issuer for authorization.
 
-
         // TODO: implement the remaining authorization logic
         // 6. Creating the transaction
         AuthorizationTransactionEntity transaction =
@@ -112,28 +115,28 @@ public class PaymentService {
         auditService.recordNewAuthTransaction(transaction);
 
         // 7. Create and send authorization request to the card network for issuer authorization.
-        // WireMock is used to simulate the request. For simplicity purposes, the outbound requests are not encrypted.
+        //    WireMock is used to simulate the card network servers.
+        //    For simplicity purposes, the outbound requests are not encrypted.
         NetworkAuthorizationRequest networkRequest =
                 networkAuthorizationMapper.toNetworkRequest(requestId, correlationId, transaction, request);
         NetworkAuthorizationResponse networkAuthResponse = carNetworkClient.authorize(networkRequest);
 
-        // Transaction logging for settlement
-        // Send terminal the authorization response
+        // Audit logging has been demonstrated before. For simplicity purposes, audit logging will be ignored hereafter.
 
+        // 8. Convert the card network response to terminal response
+        AuthorizationResponse terminalResponse =
+                authorizationResponseMapper.toTerminalResponse(networkAuthResponse, validatedCardInfo);
 
-        // Finally, save response in Redis for future retries & return
-        ApiResponse response = new AuthorizationResponse(
-                "T123",
-                AuthStatus.AUTHORIZED.toString(),
-                AuthResponseCode.APPROVED.getCode(),
-                "A48291",
-                AuthResponseCode.APPROVED.getDefaultMessage(),
-                new BigDecimal(29),
-                Currency.USD.toString(),
-                "****-****-****-1234",
-                Instant.now()
-        );
-        idempotencyService.saveResult(idemKey, response);
-        return ResponseEntity.ok().body(response);
+        // 9. If the authorization was declined by the issuer, release the lock for idempotency
+        //    and send a success request with the decline body
+        if(AuthStatus.DECLINED.toString().equals(terminalResponse.status())) {
+            idempotencyService.releaseLock(idemKey);
+            return ResponseEntity.ok().body(terminalResponse);
+        }
+
+        // 10. If the authorization was approved by the issuer, save the terminal response to the idempotency record
+        //     so if there are duplicate requests from the terminal, the successful request will be used.
+        idempotencyService.saveResult(idemKey, terminalResponse);
+        return ResponseEntity.ok().body(terminalResponse);
     }
 }
