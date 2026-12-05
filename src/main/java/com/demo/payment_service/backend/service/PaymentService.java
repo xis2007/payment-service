@@ -1,6 +1,8 @@
 package com.demo.payment_service.backend.service;
 
 import com.demo.payment_service.backend.client.network.CardNetworkClient;
+import com.demo.payment_service.backend.exception.AuthorizationException;
+import com.demo.payment_service.backend.exception.GlobalExceptionHandler;
 import com.demo.payment_service.backend.helper.AuthPayloadParser;
 import com.demo.payment_service.backend.model.AuthorizationTransactionEntity;
 import com.demo.payment_service.backend.model.MerchantEntity;
@@ -52,20 +54,21 @@ public class PaymentService {
     }
 
     /**
-     * TODO: Finish the documentation when the method is completed
-     * The orchestrator that runs through the business flows for authorization of a card
+     * Processes an encrypted payment authorization request from a terminal.
      *
-     * @param encryptedPayload
-     * @return
+     * <p>This method orchestrates the end-to-end payment authorization workflow:
+     *
+     * <p><b>Scope Note:</b> BIN/scheme identification, tokenization, fraud/risk scoring, 3DS
+     * verification, and audit logging are intentionally omitted or simplified in this implementation.
+     *
+     * @param encryptedPayload the encrypted payment request payload received from the terminal
+     * @return either an {@link AuthorizationResponse} containing either the approved/declined authorization outcome
+     *         or a previously cached idempotent result, or an {@link ErrorResponse} when an exception occurs
+     * @throws AuthorizationException if payload decryption fails, an idempotency lock conflict
+     *                                occurs, or merchant/card validation fails, which is handled by the
+     *                                {@link GlobalExceptionHandler}
      */
     public ResponseEntity<ApiResponse> authorize(String encryptedPayload) {
-        // TODO: Sleep for simulation of server delay. To be Deleted.
-        try {
-            Thread.sleep(500);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
-
         // 1. Generate and record request ID with encrypted payload
         String requestId = UUID.randomUUID().toString();
         String correlationId = UUID.randomUUID().toString();
@@ -118,7 +121,8 @@ public class PaymentService {
         //    For simplicity purposes, the outbound requests are not encrypted.
         NetworkAuthorizationRequest networkRequest =
                 networkAuthorizationMapper.toNetworkRequest(requestId, correlationId, transaction, request);
-        NetworkAuthorizationResponse networkAuthResponse = carNetworkClient.authorize(networkRequest);
+        NetworkAuthorizationResponse networkAuthResponse =
+                carNetworkClient.authorize(networkRequest);
 
         // Audit logging has been demonstrated before. For simplicity purposes, audit logging will be ignored hereafter.
 
