@@ -131,7 +131,7 @@ public class IdempotencyService {
                 } catch (JacksonException e) {
                     throw new AuthorizationException(
                             HttpStatus.OK,
-                            AuthResponseCode.FORMAT_ERROR,
+                            AuthResponseCode.DUPLICATE_TRANSMISSION,
                             requestId,
                             "Failed to deserialize cached response"
                     );

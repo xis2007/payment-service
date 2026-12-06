@@ -1,22 +1,25 @@
-import {CryptoHelper} from './crypto-helper.js';
+
+import { CryptoHelper } from './crypto-helper.js';
 
 const API_URL = '/api/payments/authorization';
 
 // Mock card data
 const cardData = {
-    VCARD: {
+
+    SUCCESS: {
         cardNumber: "4111111111111111",
         expiryDate: "12/29",
         cvv: "123",
         cardholderName: "CARDHOLDER VICKY"
     },
 
-    MCARD: {
-        cardNumber: "5555555555554444",
-        expiryDate: "12/25",
+    INSUFFICIENT_FUNDS: {
+        cardNumber: "4000000000000051",
+        expiryDate: "12/29",
         cvv: "123",
-        cardholderName: "CARDHOLDER MORRIS"
+        cardholderName: "CARDHOLDER INSUFFICIENT"
     }
+
 };
 
 // Mock transaction data
@@ -37,151 +40,244 @@ LQIDAQAB
 -----END PUBLIC KEY-----`;
 
 
-async function processPayment(cardType) {
+// DOM elements
+const loadingOverlay = document.getElementById('loadingOverlay');
+const resultArea = document.getElementById('authResult');
+const amountInput = document.getElementById('amount');
 
-    const button = document.getElementById('pay' + cardType + 'Btn');
-    const resultArea = document.getElementById('authResult');
-    const amountInput = document.getElementById('amount');
+const paymentButtons = [
+    document.getElementById('paySuccessBtn'),
+    document.getElementById('payInsufficientBtn'),
+    document.getElementById('payDuplicateBtn')
+];
+
+
+// Clear previous results
+function clearResultArea() {
+    resultArea.textContent = '';
+}
+
+
+// Append result instead of replacing previous responses
+function appendPaymentResult(message) {
+
+    if (resultArea.textContent.trim() !== '') {
+        resultArea.textContent += '\n\n----------------------------------------\n\n';
+    }
+
+    resultArea.textContent += message;
+
+    // Automatically scroll to the latest response
+    resultArea.scrollTop = resultArea.scrollHeight;
+}
+
+
+// Build payment request
+function buildPaymentRequest(card, amount, idempotencyKey) {
+
+    return {
+        cardNumber: card.cardNumber,
+        expiryDate: card.expiryDate,
+        cvv: card.cvv,
+        cardholderName: card.cardholderName,
+
+        amount: amount,
+        currency: transactionData.currency,
+        terminalId: transactionData.terminalId,
+        merchantId: transactionData.merchantId,
+
+        idempotencyKey: idempotencyKey
+    };
+
+}
+
+
+// Send one authorization request
+async function sendAuthorizationRequest(encryptedPayload, requestNumber) {
+
+    appendPaymentResult(
+        `=== REQUEST ${requestNumber} ===\nSending authorization request...`
+    );
+
+    const response = await fetch(API_URL, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'text/plain'
+        },
+        body: encryptedPayload
+    });
+
+    const responseText = await response.text();
+
+    let responseData;
+
+    try {
+        responseData = JSON.parse(responseText);
+    } catch {
+        throw new Error(
+            `Invalid backend response (HTTP ${response.status}): ${responseText}`
+        );
+    }
+
+    if (!response.ok && !responseData.responseCode) {
+        throw new Error(
+            `HTTP error ${response.status}: ${responseText}`
+        );
+    }
+
+    // PaymentResponse
+    if (responseData.transactionId) {
+
+        appendPaymentResult(
+            formatPaymentResult(responseData, 'PAYMENT', requestNumber)
+        );
+
+    }
+
+    // ErrorResponse
+    else if (responseData.requestId) {
+
+        appendPaymentResult(
+            formatPaymentResult(responseData, 'ERROR', requestNumber)
+        );
+
+    }
+
+    else {
+
+        throw new Error('Unknown backend response format');
+
+    }
+
+}
+
+
+// Format successful or declined response
+function formatPaymentResult(response, responseType, requestNumber) {
+
+    if (responseType === 'PAYMENT') {
+
+        return `
+=== AUTHORIZATION SUCCESS (REQUEST ${requestNumber}) ===
+Transaction ID : ${response.transactionId ?? 'N/A'}
+Status         : ${response.status ?? 'UNKNOWN'}
+Response Code  : ${response.responseCode ?? 'N/A'}
+Auth Code      : ${response.authCode ?? 'N/A'}
+Message        : ${response.message ?? 'No message'}
+Amount         : ${response.amount ?? 'N/A'} ${response.currency ?? ''}
+Card           : ${response.maskedCardNumber ?? 'N/A'}
+Timestamp      : ${response.timestamp ?? 'N/A'}
+`.trim();
+
+    }
+
+    return `
+=== AUTHORIZATION DECLINED (REQUEST ${requestNumber}) ===
+Request ID     : ${response.requestId ?? 'N/A'}
+Response Code  : ${response.responseCode ?? 'N/A'}
+Message        : ${response.message ?? 'No message'}
+Timestamp      : ${response.timestamp ?? 'N/A'}
+`.trim();
+
+}
+
+
+// Main payment processing function
+async function processPayment(scenario) {
+
+    // Clear results for every new button click
+    clearResultArea();
 
     try {
 
-        // Show loading UI and disable button while processing
-        if (loadingOverlay) loadingOverlay.style.display = 'flex';
-        if (button) button.disabled = true;
+        // Disable all buttons during processing
+        paymentButtons.forEach(button => {
+            button.disabled = true;
+        });
 
-        resultArea.textContent = 'Processing payment...';
+        loadingOverlay.style.display = 'flex';
 
-        // Get selected mock card
-        const card = cardData[cardType];
-
-        if (!card) {
-            throw new Error('Invalid card type');
-        }
-
-        // Read and validate amount
         const amount = Number(amountInput.value);
 
         if (!Number.isFinite(amount) || amount <= 0) {
             throw new Error('Please enter a valid payment amount');
         }
 
-        // Generate a new idempotency key for this payment attempt
+        // Determine card
+        const card = scenario === 'DUPLICATE'
+            ? cardData.SUCCESS
+            : cardData[scenario];
+
+        if (!card) {
+            throw new Error('Invalid payment scenario');
+        }
+
+        // Generate idempotency key
         const idempotencyKey = crypto.randomUUID();
 
-        // Construct payload matching Java PaymentRequest
-        const paymentRequest = {
-            cardNumber: card.cardNumber,
-            expiryDate: card.expiryDate,
-            cvv: card.cvv,
-            cardholderName: card.cardholderName,
-
-            amount: amount,
-            currency: transactionData.currency,
-            terminalId: transactionData.terminalId,
-            merchantId: transactionData.merchantId,
-            idempotencyKey: idempotencyKey
-        };
+        // Construct payment request
+        const paymentRequest = buildPaymentRequest(
+            card,
+            amount,
+            idempotencyKey
+        );
 
         // Convert payload to JSON
         const plainJson = JSON.stringify(paymentRequest);
 
-        // Encrypt using backend RSA public key (JWE)
+        // Encrypt payload ONCE
         const encryptedPayload = await CryptoHelper.encryptPayload(
             plainJson,
             backendPublicKey
         );
 
-        // Send encrypted request to backend
-        const response = await fetch(API_URL, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'text/plain'
-            },
-            body: encryptedPayload
-        });
+        if (scenario === 'DUPLICATE') {
 
-        // Always parse the response body first
-        const responseText = await response.text();
+            // Send the exact same encrypted payload twice
+            await sendAuthorizationRequest(encryptedPayload, 1);
 
-        let responseData;
-
-        try {
-            responseData = JSON.parse(responseText);
-        } catch {
-            throw new Error(
-                `Invalid backend response (HTTP ${response.status})`
-            );
-        }
-
-        // Handle unexpected HTTP errors
-        if (!response.ok && !responseData.responseCode) {
-            throw new Error(
-                `HTTP error ${response.status}: ${responseText}`
-            );
-        }
-
-        // Distinguish between PaymentResponse and ErrorResponse
-        if (responseData.transactionId) {
-
-            // PaymentResponse
-            displayPaymentResult(responseData, 'PAYMENT');
-
-        } else if (responseData.requestId) {
-
-            // ErrorResponse
-            displayPaymentResult(responseData, 'ERROR');
+            await sendAuthorizationRequest(encryptedPayload, 2);
 
         } else {
 
-            // Unexpected response structure
-            throw new Error('Unknown backend response format');
+            await sendAuthorizationRequest(encryptedPayload, 1);
+
         }
 
     } catch (error) {
 
         console.error('Payment error:', error);
 
-        resultArea.textContent = `Payment failed: ${error.message}`;
+        appendPaymentResult(
+            `=== PAYMENT ERROR ===\n${error.message}`
+        );
 
     } finally {
-        if (button) button.disabled = false;
-        if (loadingOverlay) loadingOverlay.style.display = 'none';
+
+        loadingOverlay.style.display = 'none';
+
+        paymentButtons.forEach(button => {
+            button.disabled = false;
+        });
+
     }
-}
 
-
-function displayPaymentResult(response, responseType) {
-    const resultArea = document.getElementById('authResult');
-
-    if (responseType === 'PAYMENT') {
-        resultArea.textContent = `
-            === AUTHORIZATION SUCCESS ===
-            Transaction ID: ${response.transactionId ?? 'N/A'}
-            Status: ${response.status ?? 'UNKNOWN'}
-            Response Code: ${response.responseCode ?? 'N/A'}
-            Auth Code: ${response.authCode ?? 'N/A'}
-            Message: ${response.message ?? 'No message'}
-            Amount: ${response.amount ?? 'N/A'} ${response.currency ?? ''}
-            Card: ${response.maskedCardNumber ?? 'N/A'}
-            Timestamp: ${response.timestamp ?? 'N/A'}`
-            .trim();
-
-    } else {
-
-        resultArea.textContent =
-            `=== AUTHORIZATION DECLINED ===
-            Request ID: ${response.requestId ?? 'N/A'}
-            Response Code: ${response.responseCode ?? 'N/A'}
-            Message: ${response.message ?? 'No message'}
-            Timestamp: ${response.timestamp ?? 'N/A'}`
-            .trim();
-    }
 }
 
 
 // Connect payment buttons
-document.getElementById('payVCardBtn')
-    ?.addEventListener('click', () => processPayment('VCARD'));
 
-document.getElementById('payMCardBtn')
-    ?.addEventListener('click', () => processPayment('MCARD'));
+document.getElementById('paySuccessBtn')
+    ?.addEventListener('click', () => {
+        processPayment('SUCCESS');
+    });
+
+document.getElementById('payInsufficientBtn')
+    ?.addEventListener('click', () => {
+        processPayment('INSUFFICIENT_FUNDS');
+    });
+
+document.getElementById('payDuplicateBtn')
+    ?.addEventListener('click', () => {
+        processPayment('DUPLICATE');
+    });
