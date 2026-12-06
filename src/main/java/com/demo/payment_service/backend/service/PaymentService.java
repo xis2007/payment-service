@@ -17,6 +17,10 @@ import org.springframework.stereotype.Service;
 
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 @Slf4j
 @Service
@@ -95,12 +99,11 @@ public class PaymentService {
         }
         Runnable releaseLockCallback = () -> idempotencyService.releaseLock(idemKey);
 
-        // 4. Validate merchant
-        MerchantEntity merchant = merchantValidationService.validate(requestId, request, releaseLockCallback);
+        // 4. & 5. Validate merchant and card
+        ValidationResult validationResult = validateConcurrently(requestId, request, releaseLockCallback);
+        MerchantEntity merchant = validationResult.merchantEntity;
+        ValidatedCardInfo validatedCardInfo = validationResult.validatedCardInfo;
         log.debug("[{}] Merchant validated | merchantId={} | status={}", requestId, merchant.getMerchantId(), merchant.getMerchantStatus());
-
-        // 5. Validate request & card
-        ValidatedCardInfo validatedCardInfo = cardValidationService.validate(requestId, request, releaseLockCallback);
         log.debug("[{}] Card validated | maskedPan={}", requestId, validatedCardInfo.maskedPan());
 
         // The following assumptions are made to scope this project:
@@ -151,5 +154,34 @@ public class PaymentService {
         log.info("[{}] Authorization approved | authCode={}", requestId, networkAuthResponse.authorizationCode());
         idempotencyService.saveResult(idemKey, terminalResponse);
         return ResponseEntity.ok().body(terminalResponse);
+    }
+
+    private ValidationResult validateConcurrently(
+            String requestId,
+            AuthorizationRequest request,
+            Runnable releaseLockCallback
+    ) {
+        try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            CompletableFuture<MerchantEntity> merchantFuture = CompletableFuture.supplyAsync(
+                    () -> merchantValidationService.validate(requestId, request, releaseLockCallback),
+                    executor
+            );
+
+            CompletableFuture<ValidatedCardInfo> validatedCardInfo = CompletableFuture.supplyAsync(
+                    () -> cardValidationService.validate(requestId, request, releaseLockCallback),
+                    executor
+            );
+
+            CompletableFuture.allOf(merchantFuture, validatedCardInfo).join();
+            return new ValidationResult(merchantFuture.join(), validatedCardInfo.join());
+        } catch (CompletionException e) {
+            if (e.getCause() instanceof AuthorizationException authException) {
+                throw authException;
+            }
+            throw e;
+        }
+    }
+
+    private record ValidationResult(MerchantEntity merchantEntity, ValidatedCardInfo validatedCardInfo) {
     }
 }
