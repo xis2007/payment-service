@@ -93,21 +93,14 @@ public class PaymentService {
             log.info("[{}] Duplicate request detected; returning cached response | idemKey={}", requestId, idemKey);
             return ResponseEntity.ok().body(cachedResponse.get());
         }
+        Runnable releaseLockCallback = () -> idempotencyService.releaseLock(idemKey);
 
         // 4. Validate merchant
-        MerchantEntity merchant = merchantValidationService.validate(requestId, request, () -> {
-            log.warn("[{}] Merchant validation failed; releasing idempotency lock | idemKey={}", requestId, idemKey);
-            // Exception occurred, release the idempotency lock
-            idempotencyService.releaseLock(idemKey);
-        });
+        MerchantEntity merchant = merchantValidationService.validate(requestId, request, releaseLockCallback);
         log.debug("[{}] Merchant validated | merchantId={} | status={}", requestId, merchant.getMerchantId(), merchant.getMerchantStatus());
 
         // 5. Validate request & card
-        ValidatedCardInfo validatedCardInfo = cardValidationService.validate(requestId, request, () -> {
-            // Exception occurred, release the idempotency lock
-            log.warn("[{}] Card validation failed; releasing idempotency lock | idemKey={}", requestId, idemKey);
-            idempotencyService.releaseLock(idemKey);
-        });
+        ValidatedCardInfo validatedCardInfo = cardValidationService.validate(requestId, request, releaseLockCallback);
         log.debug("[{}] Card validated | maskedPan={}", requestId, validatedCardInfo.maskedPan());
 
         // The following assumptions are made to scope this project:
