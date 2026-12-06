@@ -1,7 +1,9 @@
 package com.demo.payment_service.backend.service;
 
 import com.demo.payment_service.backend.client.network.CardNetworkClient;
+import com.demo.payment_service.backend.client.network.CardNetworkGateway;
 import com.demo.payment_service.backend.helper.AuthPayloadParser;
+import com.demo.payment_service.backend.model.AuthorizationTransactionEntity;
 import com.demo.payment_service.backend.model.MerchantEntity;
 import com.demo.payment_service.common.constants.*;
 import com.demo.payment_service.common.dto.*;
@@ -21,6 +23,7 @@ import java.math.BigDecimal;
 import java.security.interfaces.RSAPublicKey;
 import java.time.Instant;
 import java.util.Optional;
+import java.util.UUID;
 
 import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
 import static org.mockito.ArgumentMatchers.*;
@@ -54,7 +57,7 @@ class PaymentServiceTest {
     private NetworkAuthorizationMapper networkAuthorizationMapper;
 
     @Mock
-    private CardNetworkClient cardNetworkClient;
+    private CardNetworkGateway cardNetworkGateway;
 
     @Mock
     private AuthorizationResponseMapper authorizationResponseMapper;
@@ -85,15 +88,36 @@ class PaymentServiceTest {
                 .mcc(MerchantCategoryCode.RESTAURANTS)
                 .currency(Currency.USD)
                 .build();
+
         ValidatedCardInfo validatedCardInfo = new ValidatedCardInfo(
                 "411111******1234",
                 "1234",
                 CardBrand.VISA
         );
 
+        UUID transactionId = UUID.fromString("00000000-0000-0000-0000-000000000123");
+        Instant now = Instant.now();
+        AuthorizationTransactionEntity authTransactionEntity = new AuthorizationTransactionEntity(
+                transactionId,
+                "req-001",
+                "corr-001",
+                "MERCH-12345",
+                "TERM-001",
+                new BigDecimal("29"),
+                Currency.USD.toString(),
+                "411111******1234",
+                TransactionStatus.CREATED,
+                AuthStatus.INITIATED,
+                "",
+                "",
+                "",
+                now,
+                now
+        );
+
         NetworkAuthorizationRequest networkRequest = new NetworkAuthorizationRequest(
                 "req-001",
-                "T123",
+                transactionId.toString(),
                 "4111111111111234",
                 "12/99",
                 "TEST HOLDER",
@@ -104,10 +128,10 @@ class PaymentServiceTest {
                 "corr-001",
                 "PURCHASE"
         );
-        Instant now = Instant.now();
+
         NetworkAuthorizationResponse networkResponse = new NetworkAuthorizationResponse(
                 "req-001",
-                "T123",
+                transactionId.toString(),
                 "corr-001",
                 "123456789012",
                 AuthStatus.AUTHORIZED,
@@ -119,7 +143,7 @@ class PaymentServiceTest {
                 now
         );
         AuthorizationResponse expectedTerminalResponse = new AuthorizationResponse(
-                "T123",
+                transactionId.toString(),
                 AuthStatus.AUTHORIZED.toString(),
                 AuthResponseCode.APPROVED.getCode(),
                 "A48291",
@@ -140,9 +164,11 @@ class PaymentServiceTest {
                 .thenReturn(mockMerchant);
         when(cardValidationService.validate(anyString(), eq(request), any(Runnable.class)))
                 .thenReturn(validatedCardInfo);
+        when(authTransactionMapper.toEntity(anyString(), anyString(), eq(request), any()))
+                .thenReturn(authTransactionEntity);
         when(networkAuthorizationMapper.toNetworkRequest(anyString(), anyString(), any(), eq(request)))
                 .thenReturn(networkRequest);
-        when(cardNetworkClient.authorize(networkRequest))
+        when(cardNetworkGateway.authorize(networkRequest))
                 .thenReturn(networkResponse);
         when(authorizationResponseMapper.toTerminalResponse(networkResponse, validatedCardInfo))
                 .thenReturn(expectedTerminalResponse);
@@ -157,7 +183,7 @@ class PaymentServiceTest {
         AuthorizationResponse authorizationResponse = (AuthorizationResponse) response.getBody();
 
         assertThat(authorizationResponse).isNotNull();
-        assertThat(authorizationResponse.transactionId()).isEqualTo("T123");
+        assertThat(authorizationResponse.transactionId()).isEqualTo(transactionId.toString());
         assertThat(authorizationResponse.status()).isEqualTo(AuthStatus.AUTHORIZED.toString());
         assertThat(authorizationResponse.responseCode()).isEqualTo(AuthResponseCode.APPROVED.getCode());
         assertThat(authorizationResponse.authCode()).isEqualTo("A48291");
@@ -169,7 +195,7 @@ class PaymentServiceTest {
 
         verify(auditService).recordNewAuthRequest(anyString(), anyString(), eq(encryptedString));
         verify(authPayloadParser).decryptAndParse(anyString(), eq(encryptedString));
-        verify(cardNetworkClient).authorize(networkRequest);
+        verify(cardNetworkGateway).authorize(networkRequest);
         verify(idempotencyService).saveResult(expectedKey, expectedTerminalResponse);
         verify(idempotencyService, never()).releaseLock(anyString());
     }
@@ -203,11 +229,31 @@ class PaymentServiceTest {
                 CardBrand.VISA
         );
 
-        NetworkAuthorizationRequest networkRequest = mock(NetworkAuthorizationRequest.class);
+        UUID transactionId = UUID.fromString("00000000-0000-0000-0000-000000000123");
         Instant now = Instant.now();
+        AuthorizationTransactionEntity authTransactionEntity = new AuthorizationTransactionEntity(
+                transactionId,
+                "req-001",
+                "corr-001",
+                "MERCH-12345",
+                "TERM-001",
+                new BigDecimal("29"),
+                Currency.USD.toString(),
+                "411111******1234",
+                TransactionStatus.CREATED,
+                AuthStatus.INITIATED,
+                "",
+                "",
+                "",
+                now,
+                now
+        );
+
+        NetworkAuthorizationRequest networkRequest = mock(NetworkAuthorizationRequest.class);
+
         NetworkAuthorizationResponse declinedNetworkResponse = new NetworkAuthorizationResponse(
                 "req-002",
-                "T124",
+                transactionId.toString(),
                 "corr-002",
                 "123456789013",
                 AuthStatus.DECLINED,
@@ -219,7 +265,7 @@ class PaymentServiceTest {
                 now
         );
         AuthorizationResponse declinedTerminalResponse = new AuthorizationResponse(
-                "T124",
+                transactionId.toString(),
                 AuthStatus.DECLINED.toString(),
                 "51",
                 null,
@@ -240,9 +286,11 @@ class PaymentServiceTest {
                 .thenReturn(mockMerchant);
         when(cardValidationService.validate(anyString(), eq(request), any(Runnable.class)))
                 .thenReturn(validatedCardInfo);
+        when(authTransactionMapper.toEntity(anyString(), anyString(), eq(request), any()))
+                .thenReturn(authTransactionEntity);
         when(networkAuthorizationMapper.toNetworkRequest(anyString(), anyString(), any(), eq(request)))
                 .thenReturn(networkRequest);
-        when(cardNetworkClient.authorize(networkRequest))
+        when(cardNetworkGateway.authorize(networkRequest))
                 .thenReturn(declinedNetworkResponse);
         when(authorizationResponseMapper.toTerminalResponse(declinedNetworkResponse, validatedCardInfo))
                 .thenReturn(declinedTerminalResponse);

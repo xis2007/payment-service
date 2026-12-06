@@ -9,12 +9,13 @@
     "headers": {
       "Content-Type": "application/json"
     },
+    "transformers": ["response-template"],
     "jsonBody": {
       "requestId": "{{jsonPath request.body '$.requestId'}}",
       "transactionId": "{{jsonPath request.body '$.transactionId'}}",
       "correlationId": "{{jsonPath request.body '$.correlationId'}}",
       "networkReferenceId": "{{randomValue length=12 type='NUMERIC'}}",
-      "status": "APPROVED",
+      "status": "AUTHORIZED",
       "responseCode": "00",
       "responseMessage": "Approved or completed successfully",
       "authorizationCode": "{{randomValue length=6 type='ALPHANUMERIC' uppercase=true}}",

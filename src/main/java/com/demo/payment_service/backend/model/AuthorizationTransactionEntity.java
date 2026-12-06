@@ -39,7 +39,7 @@ public class AuthorizationTransactionEntity {
     @Column(nullable = false, length = 3)
     private String currency;
 
-    @Column(nullable = false, length = 4)
+    @Column(nullable = false, length = 19)
     private String maskedPan;
 
     @Enumerated(EnumType.STRING)

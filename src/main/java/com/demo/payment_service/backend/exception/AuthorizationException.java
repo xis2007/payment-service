@@ -1,8 +1,10 @@
 package com.demo.payment_service.backend.exception;
 
 import com.demo.payment_service.common.constants.AuthResponseCode;
+import lombok.Getter;
 import org.springframework.http.HttpStatus;
 
+@Getter
 public class AuthorizationException extends RuntimeException {
     private final String requestId;
     private final AuthResponseCode responseCode;
@@ -20,17 +22,5 @@ public class AuthorizationException extends RuntimeException {
         this.requestId = requestId;
         this.responseCode = responseCode;
 
-    }
-
-    public HttpStatus getHttpStatus() {
-        return httpStatus;
-    }
-
-    public AuthResponseCode getResponseCode() {
-        return responseCode;
-    }
-
-    public String getRequestId() {
-        return requestId;
     }
 }

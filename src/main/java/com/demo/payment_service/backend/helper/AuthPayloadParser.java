@@ -49,7 +49,6 @@ public class AuthPayloadParser {
     public AuthorizationRequest decryptAndParse(String requestId, String encryptedPayload) {
         // 1. Decrypt incoming JWE string (throws AuthorizationException on failure)
         String jsonRequest = CryptoUtil.decryptPayload(requestId, encryptedPayload, backendPrivateKey);
-
         // 2. Parse JSON into DTO
         AuthorizationRequest request;
         try {

@@ -72,8 +72,7 @@ public class CardValidationService {
         // 3. Card Expiration Check (Format MM/yy already verified)
         validateExpiryDate(requestId, request.expiryDate(), idempotencyCallback);
 
-        // 4. Card Brand & Brand-Specific CVV Rule
-        CardBrand brand = detectCardBrand(pan);
+        // 4. CVV Rule
         if (request.cvv().length() != 3) {
             idempotencyCallback.run();
             throw new AuthorizationException(
@@ -88,7 +87,7 @@ public class CardValidationService {
         return new ValidatedCardInfo(
                 maskPan(pan),
                 pan.substring(pan.length() - 4),
-                brand
+                detectCardBrand(pan)
         );
     }
 

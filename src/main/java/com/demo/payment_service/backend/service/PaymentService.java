@@ -1,6 +1,6 @@
 package com.demo.payment_service.backend.service;
 
-import com.demo.payment_service.backend.client.network.CardNetworkClient;
+import com.demo.payment_service.backend.client.network.CardNetworkGateway;
 import com.demo.payment_service.backend.exception.AuthorizationException;
 import com.demo.payment_service.backend.exception.GlobalExceptionHandler;
 import com.demo.payment_service.backend.helper.AuthPayloadParser;
@@ -11,12 +11,14 @@ import com.demo.payment_service.common.dto.*;
 import com.demo.payment_service.common.mapper.AuthorizationResponseMapper;
 import com.demo.payment_service.common.mapper.AuthorizationTransactionMapper;
 import com.demo.payment_service.common.mapper.NetworkAuthorizationMapper;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 
 import java.util.Optional;
 import java.util.UUID;
 
+@Slf4j
 @Service
 public class PaymentService {
     private final IdempotencyService idempotencyService;
@@ -24,7 +26,7 @@ public class PaymentService {
     private final CardValidationService cardValidationService;
     private final AuditService auditService;
 
-    private final CardNetworkClient carNetworkClient;
+    private final CardNetworkGateway cardNetworkGateway;
 
     private final AuthPayloadParser authPayloadParser;
     private final AuthorizationTransactionMapper authTransactionMapper;
@@ -36,7 +38,7 @@ public class PaymentService {
             MerchantValidationService merchantValidationService,
             CardValidationService cardValidationService,
             AuditService auditService,
-            CardNetworkClient carNetworkClient,
+            CardNetworkGateway cardNetworkGateway,
             AuthPayloadParser authPayloadParser,
             AuthorizationTransactionMapper authTransactionMapper,
             NetworkAuthorizationMapper networkAuthorizationMapper,
@@ -46,7 +48,7 @@ public class PaymentService {
         this.merchantValidationService = merchantValidationService;
         this.cardValidationService = cardValidationService;
         this.auditService = auditService;
-        this.carNetworkClient = carNetworkClient;
+        this.cardNetworkGateway = cardNetworkGateway;
         this.authPayloadParser = authPayloadParser;
         this.authTransactionMapper = authTransactionMapper;
         this.networkAuthorizationMapper = networkAuthorizationMapper;
@@ -63,7 +65,7 @@ public class PaymentService {
      *
      * @param encryptedPayload the encrypted payment request payload received from the terminal
      * @return either an {@link AuthorizationResponse} containing either the approved/declined authorization outcome
-     *         or a previously cached idempotent result, or an {@link ErrorResponse} when an exception occurs
+     * or a previously cached idempotent result, or an {@link ErrorResponse} when an exception occurs
      * @throws AuthorizationException if payload decryption fails, an idempotency lock conflict
      *                                occurs, or merchant/card validation fails, which is handled by the
      *                                {@link GlobalExceptionHandler}
@@ -72,12 +74,14 @@ public class PaymentService {
         // 1. Generate and record request ID with encrypted payload
         String requestId = UUID.randomUUID().toString();
         String correlationId = UUID.randomUUID().toString();
+        log.info("[{}] Incoming auth request | correlationId={}", requestId, correlationId);
 
         // Record incoming request
         auditService.recordNewAuthRequest(requestId, correlationId, encryptedPayload);
 
         // 2. Decrypt incoming payment request using private key and get the PaymentRequest
         AuthorizationRequest request = authPayloadParser.decryptAndParse(requestId, encryptedPayload);
+        log.debug("[{}] Payload decrypted successfully", requestId);
 
         // 3. Idempotency Check
         String idemKey = idempotencyService.generateKey(requestId, request);
@@ -86,22 +90,25 @@ public class PaymentService {
         // If an idempotency check verified there is an existing success authorization, then return a success
         // response immediately without proceeding further authorization
         if (cachedResponse.isPresent()) {
+            log.info("[{}] Duplicate request detected; returning cached response | idemKey={}", requestId, idemKey);
             return ResponseEntity.ok().body(cachedResponse.get());
         }
 
         // 4. Validate merchant
-        System.out.println("merchant *********** ");
         MerchantEntity merchant = merchantValidationService.validate(requestId, request, () -> {
+            log.warn("[{}] Merchant validation failed; releasing idempotency lock | idemKey={}", requestId, idemKey);
             // Exception occurred, release the idempotency lock
             idempotencyService.releaseLock(idemKey);
         });
-        System.out.println("merchant = " + merchant.getMerchantId());
+        log.debug("[{}] Merchant validated | merchantId={} | status={}", requestId, merchant.getMerchantId(), merchant.getMerchantStatus());
 
         // 5. Validate request & card
         ValidatedCardInfo validatedCardInfo = cardValidationService.validate(requestId, request, () -> {
             // Exception occurred, release the idempotency lock
+            log.warn("[{}] Card validation failed; releasing idempotency lock | idemKey={}", requestId, idemKey);
             idempotencyService.releaseLock(idemKey);
         });
+        log.debug("[{}] Card validated | maskedPan={}", requestId, validatedCardInfo.maskedPan());
 
         // The following assumptions are made to scope this project:
         // BIN and Scheme Identification is excluded. Assume all cards are issued from the same bank.
@@ -115,14 +122,22 @@ public class PaymentService {
         AuthorizationTransactionEntity transaction =
                 authTransactionMapper.toEntity(requestId, correlationId, request, validatedCardInfo);
         auditService.recordNewAuthTransaction(transaction);
+        log.debug("[{}] Transaction entity persisted | transactionId={}", requestId, transaction.getTransactionId());
 
         // 7. Create and send authorization request to the card network for issuer authorization.
         //    WireMock is used to simulate the card network servers.
         //    For simplicity purposes, the outbound requests are not encrypted.
         NetworkAuthorizationRequest networkRequest =
                 networkAuthorizationMapper.toNetworkRequest(requestId, correlationId, transaction, request);
+        log.info("[{}] Sending authorization request to card network | transactionId={}", requestId, transaction.getTransactionId());
+
         NetworkAuthorizationResponse networkAuthResponse =
-                carNetworkClient.authorize(networkRequest);
+                cardNetworkGateway.authorize(networkRequest);
+        log.info("[{}] Received card network response | status={} | responseCode={} | networkRefId={}",
+                requestId,
+                networkAuthResponse.status(),
+                networkAuthResponse.responseCode(),
+                networkAuthResponse.networkReferenceId());
 
         // Audit logging has been demonstrated before. For simplicity purposes, audit logging will be ignored hereafter.
 
@@ -132,13 +147,15 @@ public class PaymentService {
 
         // 9. If the authorization was declined by the issuer, release the lock for idempotency
         //    and send a success request with the decline body
-        if(AuthStatus.DECLINED.toString().equals(terminalResponse.status())) {
+        if (AuthStatus.DECLINED.toString().equals(terminalResponse.status())) {
+            log.info("[{}] Authorization declined by issuer; releasing lock | responseCode={}", requestId, networkAuthResponse.responseCode());
             idempotencyService.releaseLock(idemKey);
             return ResponseEntity.ok().body(terminalResponse);
         }
 
         // 10. If the authorization was approved by the issuer, save the terminal response to the idempotency record
         //     so if there are duplicate requests from the terminal, the successful request will be used.
+        log.info("[{}] Authorization approved | authCode={}", requestId, networkAuthResponse.authorizationCode());
         idempotencyService.saveResult(idemKey, terminalResponse);
         return ResponseEntity.ok().body(terminalResponse);
     }

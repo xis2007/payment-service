@@ -5,15 +5,15 @@ const API_URL = '/api/payments/authorization';
 // Mock card data
 const cardData = {
     VCARD: {
-        cardNumber: "4111222233334444",
-        expiryDate: "2029-12-31",
+        cardNumber: "4111111111111111",
+        expiryDate: "12/29",
         cvv: "123",
         cardholderName: "CARDHOLDER VICKY"
     },
 
     MCARD: {
-        cardNumber: "5555666677778888",
-        expiryDate: "2025-12-31",
+        cardNumber: "5555555555554444",
+        expiryDate: "12/25",
         cvv: "123",
         cardholderName: "CARDHOLDER MORRIS"
     }
