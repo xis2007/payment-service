@@ -13,4 +13,4 @@ public record AuthorizationResponse(
         String currency,
         String maskedCardNumber,
         Instant timestamp
-) implements ApiResponse {}
+) {}

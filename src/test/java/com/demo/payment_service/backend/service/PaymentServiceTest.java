@@ -177,14 +177,9 @@ class PaymentServiceTest {
                 .thenReturn(expectedTerminalResponse);
 
         // Act
-        ResponseEntity<ApiResponse> response = paymentService.authorize(encryptedString);
+        AuthorizationResponse authorizationResponse = paymentService.authorize(encryptedString);
 
         // Assert
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(response.getBody()).isInstanceOf(AuthorizationResponse.class);
-
-        AuthorizationResponse authorizationResponse = (AuthorizationResponse) response.getBody();
-
         assertThat(authorizationResponse).isNotNull();
         assertThat(authorizationResponse.transactionId()).isEqualTo(transactionId.toString());
         assertThat(authorizationResponse.status()).isEqualTo(AuthStatus.AUTHORIZED.toString());
@@ -301,15 +296,13 @@ class PaymentServiceTest {
                 .thenReturn(declinedTerminalResponse);
 
         // Act
-        ResponseEntity<ApiResponse> response = paymentService.authorize(encryptedString);
+        AuthorizationResponse authResponse = paymentService.authorize(encryptedString);
 
         // Assert
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        AuthorizationResponse body = (AuthorizationResponse) response.getBody();
-        assertThat(body).isNotNull();
-        assertThat(body.status()).isEqualTo(AuthStatus.DECLINED.toString());
-        assertThat(body.responseCode()).isEqualTo("51");
-        assertThat(body.authCode()).isNull();
+        assertThat(authResponse).isNotNull();
+        assertThat(authResponse.status()).isEqualTo(AuthStatus.DECLINED.toString());
+        assertThat(authResponse.responseCode()).isEqualTo("51");
+        assertThat(authResponse.authCode()).isNull();
 
         verify(authFinalizationService).finalizeDeclinedAuth(
                 authTransactionEntity, declinedNetworkResponse, expectedKey

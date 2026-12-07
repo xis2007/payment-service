@@ -77,7 +77,7 @@ public class PaymentService {
      *                                occurs, or merchant/card validation fails, which is handled by the
      *                                {@link GlobalExceptionHandler}
      */
-    public ResponseEntity<ApiResponse> authorize(String encryptedPayload) {
+    public AuthorizationResponse authorize(String encryptedPayload) {
         // 1. Generate and record request ID with encrypted payload
         String requestId = UUID.randomUUID().toString();
         String correlationId = UUID.randomUUID().toString();
@@ -92,17 +92,17 @@ public class PaymentService {
 
         // 3. Idempotency Check
         String idemKey = idempotencyService.generateKey(requestId, request);
-        Optional<ApiResponse> cachedResponse = idempotencyService.checkAndLock(requestId, idemKey);
+        Optional<AuthorizationResponse> cachedResponse = idempotencyService.checkAndLock(requestId, idemKey);
 
         // If an idempotency check verified there is an existing success authorization, then return a success
         // response immediately without proceeding further authorization
         if (cachedResponse.isPresent()) {
             log.info("[{}] Duplicate request detected; returning cached response | idemKey={}", requestId, idemKey);
-            return ResponseEntity.ok().body(cachedResponse.get());
+            return cachedResponse.get();
         }
-        Runnable releaseLockCallback = () -> idempotencyService.releaseLock(idemKey);
 
         // 4. & 5. Validate merchant and card
+        Runnable releaseLockCallback = () -> idempotencyService.releaseLock(idemKey);
         ValidationResult validationResult = validateConcurrently(requestId, request, releaseLockCallback);
         MerchantEntity merchant = validationResult.merchantEntity;
         ValidatedCardInfo validatedCardInfo = validationResult.validatedCardInfo;
@@ -149,14 +149,14 @@ public class PaymentService {
         if (AuthStatus.DECLINED.toString().equals(terminalResponse.status())) {
             log.info("[{}] Authorization declined by issuer; releasing lock | responseCode={}", requestId, networkAuthResponse.responseCode());
             authFinalizationService.finalizeDeclinedAuth(transaction, networkAuthResponse, idemKey);
-            return ResponseEntity.ok().body(terminalResponse);
+            return terminalResponse;
         }
 
         // 10. If the authorization was approved by the issuer, save the terminal response to the idempotency record
         //     so if there are duplicate requests from the terminal, the successful request will be used.
         log.info("[{}] Authorization approved | authCode={}", requestId, networkAuthResponse.authorizationCode());
         authFinalizationService.finalizeApprovedAuth(transaction, networkAuthResponse, idemKey, terminalResponse);
-        return ResponseEntity.ok().body(terminalResponse);
+        return terminalResponse;
     }
 
     private ValidationResult validateConcurrently(

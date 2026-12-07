@@ -7,4 +7,4 @@ public record ErrorResponse(
         String responseCode,
         String message,
         Instant timestamp
-) implements ApiResponse {}
+) {}

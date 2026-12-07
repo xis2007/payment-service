@@ -1,8 +1,8 @@
 package com.demo.payment_service.backend.service;
 
 import com.demo.payment_service.backend.exception.AuthorizationException;
-import com.demo.payment_service.common.dto.ApiResponse;
 import com.demo.payment_service.common.dto.AuthorizationRequest;
+import com.demo.payment_service.common.dto.AuthorizationResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -34,7 +34,7 @@ class IdempotencyServiceTest {
     private ObjectMapper objectMapper;
 
     @Mock
-    private ApiResponse mockResponse;
+    private AuthorizationResponse mockResponse;
 
     private IdempotencyService idempotencyService;
 
@@ -78,7 +78,7 @@ class IdempotencyServiceTest {
                 .thenReturn(true);
 
         // Act
-        Optional<ApiResponse> result = idempotencyService.checkAndLock(requestId, TEST_KEY);
+        Optional<AuthorizationResponse> result = idempotencyService.checkAndLock(requestId, TEST_KEY);
 
         // Assert
         assertTrue(result.isEmpty());
@@ -92,10 +92,10 @@ class IdempotencyServiceTest {
         when(valueOperations.setIfAbsent(TEST_KEY, "IN_PROGRESS", EXPECTED_IN_PROGRESS_TTL))
                 .thenReturn(false);
         when(valueOperations.get(TEST_KEY)).thenReturn(cachedJson);
-        when(objectMapper.readValue(cachedJson, ApiResponse.class)).thenReturn(mockResponse);
+        when(objectMapper.readValue(cachedJson, AuthorizationResponse.class)).thenReturn(mockResponse);
 
         // Act
-        Optional<ApiResponse> result = idempotencyService.checkAndLock(requestId, TEST_KEY);
+        Optional<AuthorizationResponse> result = idempotencyService.checkAndLock(requestId, TEST_KEY);
 
         // Assert
         assertTrue(result.isPresent());
@@ -110,10 +110,10 @@ class IdempotencyServiceTest {
         when(valueOperations.setIfAbsent(TEST_KEY, "IN_PROGRESS", EXPECTED_IN_PROGRESS_TTL))
                 .thenReturn(false);
         when(valueOperations.get(TEST_KEY)).thenReturn("IN_PROGRESS", cachedJson);
-        when(objectMapper.readValue(cachedJson, ApiResponse.class)).thenReturn(mockResponse);
+        when(objectMapper.readValue(cachedJson, AuthorizationResponse.class)).thenReturn(mockResponse);
 
         // Act
-        Optional<ApiResponse> result = idempotencyService.checkAndLock(requestId, TEST_KEY);
+        Optional<AuthorizationResponse> result = idempotencyService.checkAndLock(requestId, TEST_KEY);
 
         // Assert
         assertTrue(result.isPresent());
@@ -144,12 +144,12 @@ class IdempotencyServiceTest {
         when(valueOperations.setIfAbsent(TEST_KEY, "IN_PROGRESS", EXPECTED_IN_PROGRESS_TTL))
                 .thenReturn(false);
         when(valueOperations.get(TEST_KEY)).thenReturn(corruptJson);
-        when(objectMapper.readValue(corruptJson, ApiResponse.class))
+        when(objectMapper.readValue(corruptJson, AuthorizationResponse.class))
                 .thenThrow(mock(JacksonException.class));
 
         // Act & Assert
-        RuntimeException exception = assertThrows(
-                RuntimeException.class,
+        AuthorizationException exception = assertThrows(
+                AuthorizationException.class,
                 () -> idempotencyService.checkAndLock(requestId, TEST_KEY)
         );
         assertEquals("Failed to deserialize cached response", exception.getMessage());

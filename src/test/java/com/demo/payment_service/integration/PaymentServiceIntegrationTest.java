@@ -7,14 +7,12 @@ import com.demo.payment_service.common.constants.Currency;
 import com.demo.payment_service.common.constants.MerchantCategoryCode;
 import com.demo.payment_service.common.constants.MerchantStatus;
 import com.demo.payment_service.common.crypto.CryptoUtil;
-import com.demo.payment_service.common.dto.ApiResponse;
 import com.demo.payment_service.common.dto.AuthorizationResponse;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
-import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import tools.jackson.databind.ObjectMapper;
@@ -29,22 +27,20 @@ import java.util.UUID;
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 @SpringBootTest
 @Import(IntegrationTestConfiguration.class)
 public class PaymentServiceIntegrationTest {
 
 
-    @Autowired
-    private MerchantRepository merchantRepository;
-
-    @Autowired
-    private PaymentService paymentService;
-
-
+    private static final String SKIP_REASON =
+            "Omitted for the scope of this simulation project";
     static WireMockServer wireMockServer =
             new WireMockServer(wireMockConfig().dynamicPort().globalTemplating(true));
+    @Autowired
+    private MerchantRepository merchantRepository;
+    @Autowired
+    private PaymentService paymentService;
 
     @BeforeAll
     static void startWireMock() {
@@ -54,6 +50,14 @@ public class PaymentServiceIntegrationTest {
     @AfterAll
     static void stopWireMock() {
         wireMockServer.stop();
+    }
+
+    @DynamicPropertySource
+    static void configureProperties(DynamicPropertyRegistry registry) {
+        registry.add(
+                "card-network.base-url",
+                wireMockServer::baseUrl
+        );
     }
 
     @BeforeEach
@@ -75,14 +79,6 @@ public class PaymentServiceIntegrationTest {
         wireMockServer.resetAll();
     }
 
-    @DynamicPropertySource
-    static void configureProperties(DynamicPropertyRegistry registry) {
-        registry.add(
-                "card-network.base-url",
-                wireMockServer::baseUrl
-        );
-    }
-
     @Test
     void authorize_shouldApprovePayment_whenIssuerApproves() {
         // Arrange
@@ -94,20 +90,20 @@ public class PaymentServiceIntegrationTest {
                                         .withStatus(200)
                                         .withHeader("Content-Type", "application/json")
                                         .withBody("""
-                                            {
-                                                "requestId": "{{jsonPath request.body '$.requestId'}}",
-                                                "transactionId": "{{jsonPath request.body '$.transactionId'}}",
-                                                "correlationId": "{{jsonPath request.body '$.correlationId'}}",
-                                                "networkReferenceId": "{{randomValue length=12 type='NUMERIC'}}",
-                                                "status": "AUTHORIZED",
-                                                "responseCode": "00",
-                                                "responseMessage": "Approved or completed successfully",
-                                                "authorizationCode": "{{randomValue length=6 type='ALPHANUMERIC' uppercase=true}}",
-                                                "authorizedAmount": "{{jsonPath request.body '$.amount'}}",
-                                                "currency": "{{jsonPath request.body '$.currency'}}",
-                                                "processedAt": "{{now}}"
-                                            }
-                                            """)
+                                                {
+                                                    "requestId": "{{jsonPath request.body '$.requestId'}}",
+                                                    "transactionId": "{{jsonPath request.body '$.transactionId'}}",
+                                                    "correlationId": "{{jsonPath request.body '$.correlationId'}}",
+                                                    "networkReferenceId": "{{randomValue length=12 type='NUMERIC'}}",
+                                                    "status": "AUTHORIZED",
+                                                    "responseCode": "00",
+                                                    "responseMessage": "Approved or completed successfully",
+                                                    "authorizationCode": "{{randomValue length=6 type='ALPHANUMERIC' uppercase=true}}",
+                                                    "authorizedAmount": "{{jsonPath request.body '$.amount'}}",
+                                                    "currency": "{{jsonPath request.body '$.currency'}}",
+                                                    "processedAt": "{{now}}"
+                                                }
+                                                """)
                         )
         );
 
@@ -115,14 +111,10 @@ public class PaymentServiceIntegrationTest {
         String encryptedPayload = createValidEncryptedPayload();
 
         // Act
-        ResponseEntity<ApiResponse> response =
+        AuthorizationResponse authResponse =
                 paymentService.authorize(encryptedPayload);
 
         // Assert
-        assertEquals(200, response.getStatusCode().value());
-        assertNotNull(response.getBody());
-
-        AuthorizationResponse authResponse = (AuthorizationResponse) response.getBody();
         assertEquals("AUTHORIZED", authResponse.status());
 
         wireMockServer.verify(
@@ -134,7 +126,7 @@ public class PaymentServiceIntegrationTest {
     private String createValidEncryptedPayload() {
         ObjectMapper mapper = new ObjectMapper();
         Map<String, Object> map = Map.of(
-                "cardNumber" , "4111111111111111",
+                "cardNumber", "4111111111111111",
                 "expiryDate", "12/29",
                 "cvv", "123",
                 "cardholderName", "CARDHOLDER VICKY",
@@ -148,14 +140,14 @@ public class PaymentServiceIntegrationTest {
 
 
         String publicKeyString = "-----BEGIN PUBLIC KEY-----" +
-        "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwM/57PVz0MQ7TgHbXip6" +
-        "Tji0+Xes3m7V7GfXVj2F8X581L5ykEbGFvfGAgwoFdTjBQiVZ8rbb5gtZOUEiza7" +
-        "GeyYWj+NDXemihyOk1b4cSXbnq/0wq8XDq7WLBCDoYmq7cLuSgPZNyw8jY1lxxj2" +
-        "ee0z/uurerB7Z6T8+bG/isV9QdqiAUeXFhEL7x6I1SBy/lQA2FW+higoDhFzm+Uw" +
-        "W+nnDNd3rh0S5IICcOtsCKjHHByTCwTBzrEeKJrva7aTbcCInisk4bankkPQpdvc" +
-        "gKw7N3dFAFAKhxWIUPCagb/Ez0iNNIc8nfRR81GDlpGO1fuSVQa6Nk6qsfSah49J" +
-        "LQIDAQAB" +
-        "-----END PUBLIC KEY-----";
+                "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwM/57PVz0MQ7TgHbXip6" +
+                "Tji0+Xes3m7V7GfXVj2F8X581L5ykEbGFvfGAgwoFdTjBQiVZ8rbb5gtZOUEiza7" +
+                "GeyYWj+NDXemihyOk1b4cSXbnq/0wq8XDq7WLBCDoYmq7cLuSgPZNyw8jY1lxxj2" +
+                "ee0z/uurerB7Z6T8+bG/isV9QdqiAUeXFhEL7x6I1SBy/lQA2FW+higoDhFzm+Uw" +
+                "W+nnDNd3rh0S5IICcOtsCKjHHByTCwTBzrEeKJrva7aTbcCInisk4bankkPQpdvc" +
+                "gKw7N3dFAFAKhxWIUPCagb/Ez0iNNIc8nfRR81GDlpGO1fuSVQa6Nk6qsfSah49J" +
+                "LQIDAQAB" +
+                "-----END PUBLIC KEY-----";
 
         String cleanKey = publicKeyString
                 .replace("-----BEGIN PUBLIC KEY-----", "")
@@ -165,7 +157,7 @@ public class PaymentServiceIntegrationTest {
         byte[] keyBytes = Base64.getDecoder().decode(cleanKey);
         X509EncodedKeySpec keySpec = new X509EncodedKeySpec(keyBytes);
 
-        try{
+        try {
             String plainJson = mapper.writeValueAsString(map);
             KeyFactory keyFactory = KeyFactory.getInstance("RSA");
             RSAPublicKey publicKey = (RSAPublicKey) keyFactory.generatePublic(keySpec);
@@ -181,9 +173,6 @@ public class PaymentServiceIntegrationTest {
             );
         }
     }
-
-    private static final String SKIP_REASON =
-            "Omitted for the scope of this simulation project";
 
     @Test
     @Disabled(SKIP_REASON)

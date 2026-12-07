@@ -2,8 +2,8 @@ package com.demo.payment_service.backend.service;
 
 import com.demo.payment_service.backend.exception.AuthorizationException;
 import com.demo.payment_service.common.constants.AuthResponseCode;
-import com.demo.payment_service.common.dto.ApiResponse;
 import com.demo.payment_service.common.dto.AuthorizationRequest;
+import com.demo.payment_service.common.dto.AuthorizationResponse;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -18,7 +18,7 @@ import java.util.Optional;
  * <p>
  * Prevents duplicate transaction processing caused by terminal retries or network timeouts
  * by atomically locking a composite idempotency key for 24 hours and caching the resulting
- * ApiResponse for subsequent identical requests.
+ * AuthorizationResponse for subsequent identical requests.
  */
 @Service
 public class IdempotencyService {
@@ -62,15 +62,15 @@ public class IdempotencyService {
      * A 24-hour lock will be set once the process is completed using the saveResult() method.
      * and empty Optional is returned so the caller can proceed with processing.
      * If the key already exists, this method blocks and polls until the original request finishes
-     * and returns its cached ApiResponse.
+     * and returns its cached AuthorizationResponse.
      *
      * @param key the Redis idempotency key generated via generateKey(String, String)
      * @return empty Optional if this is the first request and the lock was acquired;
-     * otherwise an Optional containing the cached ApiResponse from the original request
+     * otherwise an Optional containing the cached AuthorizationResponse from the original request
      * @throws IllegalStateException if the original request does not complete within the polling window
      *                               or the waiting thread is interrupted
      */
-    public Optional<ApiResponse> checkAndLock(String requestId, String key) {
+    public Optional<AuthorizationResponse> checkAndLock(String requestId, String key) {
         Boolean isSet = redisTemplate.opsForValue()
                 .setIfAbsent(key, IN_PROGRESS, IN_PROGRESS_TTL);
 
@@ -83,14 +83,14 @@ public class IdempotencyService {
     }
 
     /**
-     * Stores the final serialized ApiResponse in Redis under the idempotency key,
+     * Stores the final serialized AuthorizationResponse in Redis under the idempotency key,
      * replacing the "IN_PROGRESS" marker for 24 hours.
      *
      * @param key      the Redis idempotency key
      * @param response the final payment or error response to cache for duplicate retries
      * @throws RuntimeException if serializing the response to JSON fails
      */
-    public void saveResult(String key, ApiResponse response) {
+    public void saveResult(String key, AuthorizationResponse response) {
         try {
             redisTemplate.opsForValue().set(
                     key,
@@ -117,17 +117,17 @@ public class IdempotencyService {
      * Check Redis with the key up to 10 times for a duplicate request if the original request is still "IN_PROGRESS".
      *
      * @param key the Redis idempotency key to check
-     * @return the deserialized ApiResponse produced by the original request
+     * @return the deserialized AuthorizationResponse produced by the original request
      * @throws IllegalStateException if the original request is still processing after all retries
      *                               or the current thread is interrupted while sleeping
      * @throws RuntimeException      if deserializing the cached JSON response fails
      */
-    private ApiResponse waitForExistingResult(String requestId, String key) {
+    private AuthorizationResponse waitForExistingResult(String requestId, String key) {
         for (int i = 0; i < 10; i++) {
             String cached = redisTemplate.opsForValue().get(key);
             if (cached != null && !IN_PROGRESS.equals(cached)) {
                 try {
-                    return objectMapper.readValue(cached, ApiResponse.class);
+                    return objectMapper.readValue(cached, AuthorizationResponse.class);
                 } catch (JacksonException e) {
                     throw new AuthorizationException(
                             HttpStatus.OK,
