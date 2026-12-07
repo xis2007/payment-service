@@ -51,6 +51,9 @@ class PaymentServiceTest {
     private AuditService auditService;
 
     @Mock
+    private AuthorizationFinalizationService authFinalizationService;
+
+    @Mock
     private AuthorizationTransactionMapper authTransactionMapper;
 
     @Mock
@@ -196,7 +199,9 @@ class PaymentServiceTest {
         verify(auditService).recordNewAuthRequest(anyString(), anyString(), eq(encryptedString));
         verify(authPayloadParser).decryptAndParse(anyString(), eq(encryptedString));
         verify(cardNetworkGateway).authorize(networkRequest);
-        verify(idempotencyService).saveResult(expectedKey, expectedTerminalResponse);
+        verify(authFinalizationService).finalizeApprovedAuth(
+                authTransactionEntity, networkResponse, expectedKey, expectedTerminalResponse
+        );
         verify(idempotencyService, never()).releaseLock(anyString());
     }
 
@@ -306,7 +311,9 @@ class PaymentServiceTest {
         assertThat(body.responseCode()).isEqualTo("51");
         assertThat(body.authCode()).isNull();
 
-        verify(idempotencyService).releaseLock(expectedKey);
+        verify(authFinalizationService).finalizeDeclinedAuth(
+                authTransactionEntity, declinedNetworkResponse, expectedKey
+        );
         verify(idempotencyService, never()).saveResult(anyString(), any());
     }
 }

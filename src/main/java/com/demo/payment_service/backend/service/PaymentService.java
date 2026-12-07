@@ -29,6 +29,7 @@ public class PaymentService {
     private final MerchantValidationService merchantValidationService;
     private final CardValidationService cardValidationService;
     private final AuditService auditService;
+    private final AuthorizationFinalizationService authFinalizationService;
 
     private final CardNetworkGateway cardNetworkGateway;
 
@@ -42,6 +43,7 @@ public class PaymentService {
             MerchantValidationService merchantValidationService,
             CardValidationService cardValidationService,
             AuditService auditService,
+            AuthorizationFinalizationService authFinalizationService,
             CardNetworkGateway cardNetworkGateway,
             AuthPayloadParser authPayloadParser,
             AuthorizationTransactionMapper authTransactionMapper,
@@ -52,6 +54,7 @@ public class PaymentService {
         this.merchantValidationService = merchantValidationService;
         this.cardValidationService = cardValidationService;
         this.auditService = auditService;
+        this.authFinalizationService = authFinalizationService;
         this.cardNetworkGateway = cardNetworkGateway;
         this.authPayloadParser = authPayloadParser;
         this.authTransactionMapper = authTransactionMapper;
@@ -145,14 +148,14 @@ public class PaymentService {
         //    and send a success request with the decline body
         if (AuthStatus.DECLINED.toString().equals(terminalResponse.status())) {
             log.info("[{}] Authorization declined by issuer; releasing lock | responseCode={}", requestId, networkAuthResponse.responseCode());
-            idempotencyService.releaseLock(idemKey);
+            authFinalizationService.finalizeDeclinedAuth(transaction, networkAuthResponse, idemKey);
             return ResponseEntity.ok().body(terminalResponse);
         }
 
         // 10. If the authorization was approved by the issuer, save the terminal response to the idempotency record
         //     so if there are duplicate requests from the terminal, the successful request will be used.
         log.info("[{}] Authorization approved | authCode={}", requestId, networkAuthResponse.authorizationCode());
-        idempotencyService.saveResult(idemKey, terminalResponse);
+        authFinalizationService.finalizeApprovedAuth(transaction, networkAuthResponse, idemKey, terminalResponse);
         return ResponseEntity.ok().body(terminalResponse);
     }
 
