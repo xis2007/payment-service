@@ -1,57 +1,43 @@
 package com.demo.payment_service.common.crypto;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.security.KeyPairGenerator;
+import javax.crypto.Cipher;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyPair;
 import java.security.interfaces.RSAPrivateKey;
-import java.util.Base64;
+import java.security.interfaces.RSAPublicKey;
 
-import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
-import static org.assertj.core.api.AssertionsForClassTypes.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 class CryptoConfigTest {
-
     private final CryptoConfig cryptoConfig = new CryptoConfig();
 
     @Test
-    void backendPrivateKey_shouldLoadValidPkcs8PemFile(@TempDir Path tempDir) throws Exception {
+    void rsaKeyPair_shouldGenerateMatching2048BitKeys() throws Exception {
         // Arrange
-        KeyPairGenerator keyGen = KeyPairGenerator.getInstance("RSA");
-        keyGen.initialize(2048);
-        RSAPrivateKey originalKey = (RSAPrivateKey) keyGen.generateKeyPair().getPrivate();
-
-        String base64Key = Base64.getMimeEncoder(64, "\n".getBytes())
-                .encodeToString(originalKey.getEncoded());
-        String pem = "-----BEGIN PRIVATE KEY-----\n" + base64Key + "\n-----END PRIVATE KEY-----";
-
-        Path pemFile = tempDir.resolve("test_private.pem");
-        Files.writeString(pemFile, pem);
+        String originalPayload = "{\"amount\": 1000, \"currency\": \"USD\"}";
 
         // Act
-        RSAPrivateKey loadedKey = cryptoConfig.backendPrivateKey(pemFile.toString());
+        KeyPair keyPair = cryptoConfig.rsaKeyPair();
+        RSAPrivateKey privateKey = cryptoConfig.backendPrivateKey(keyPair);
+        RSAPublicKey publicKey = cryptoConfig.backendPublicKey(keyPair);
 
         // Assert
-        assertThat(loadedKey).isNotNull();
-        assertThat(loadedKey.getModulus()).isEqualTo(originalKey.getModulus());
-        assertThat(loadedKey.getPrivateExponent()).isEqualTo(originalKey.getPrivateExponent());
-    }
+        assertNotNull(privateKey);
+        assertNotNull(publicKey);
+        assertEquals("RSA", privateKey.getAlgorithm());
+        assertEquals(2048, publicKey.getModulus().bitLength());
 
-    @Test
-    void backendPrivateKey_shouldThrowException_whenFileDoesNotExist() {
-        assertThatThrownBy(() -> cryptoConfig.backendPrivateKey("/non/existent/path.pem"))
-                .isInstanceOf(IOException.class);
-    }
+        Cipher encryptCipher = Cipher.getInstance("RSA/ECB/OAEPWithSHA-256AndMGF1Padding");
+        encryptCipher.init(Cipher.ENCRYPT_MODE, publicKey);
+        byte[] encryptedBytes = encryptCipher.doFinal(originalPayload.getBytes(StandardCharsets.UTF_8));
 
-    @Test
-    void backendPrivateKey_shouldThrowException_whenPemContentIsInvalid(@TempDir Path tempDir) throws Exception {
-        Path badFile = tempDir.resolve("bad_key.pem");
-        Files.writeString(badFile, "-----BEGIN PRIVATE KEY-----\nnot-valid-base64!!!\n-----END PRIVATE KEY-----");
+        Cipher decryptCipher = Cipher.getInstance("RSA/ECB/OAEPWithSHA-256AndMGF1Padding");
+        decryptCipher.init(Cipher.DECRYPT_MODE, privateKey);
+        String decryptedPayload = new String(decryptCipher.doFinal(encryptedBytes), StandardCharsets.UTF_8);
 
-        assertThatThrownBy(() -> cryptoConfig.backendPrivateKey(badFile.toString()))
-                .isInstanceOf(IllegalArgumentException.class);
+        assertEquals(originalPayload, decryptedPayload);
     }
 }

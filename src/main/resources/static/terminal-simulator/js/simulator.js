@@ -29,16 +29,6 @@ const transactionData = {
     merchantId: "MER000001"
 };
 
-const backendPublicKey = `-----BEGIN PUBLIC KEY-----
-MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwM/57PVz0MQ7TgHbXip6
-Tji0+Xes3m7V7GfXVj2F8X581L5ykEbGFvfGAgwoFdTjBQiVZ8rbb5gtZOUEiza7
-GeyYWj+NDXemihyOk1b4cSXbnq/0wq8XDq7WLBCDoYmq7cLuSgPZNyw8jY1lxxj2
-ee0z/uurerB7Z6T8+bG/isV9QdqiAUeXFhEL7x6I1SBy/lQA2FW+higoDhFzm+Uw
-W+nnDNd3rh0S5IICcOtsCKjHHByTCwTBzrEeKJrva7aTbcCInisk4bankkPQpdvc
-gKw7N3dFAFAKhxWIUPCagb/Ez0iNNIc8nfRR81GDlpGO1fuSVQa6Nk6qsfSah49J
-LQIDAQAB
------END PUBLIC KEY-----`;
-
 
 // DOM elements
 const loadingOverlay = document.getElementById('loadingOverlay');
@@ -51,6 +41,7 @@ const paymentButtons = [
     document.getElementById('payDuplicateBtn')
 ];
 
+let backendPublicKey = "";
 
 // Clear previous results
 function clearResultArea() {
@@ -184,6 +175,15 @@ Timestamp      : ${response.timestamp ?? 'N/A'}
 
 // Main payment processing function
 async function processPayment(scenario) {
+    try {
+        const response = await fetch("/api/v1/crypto/public-key");
+        if (!response.ok) {
+            throw new Error("Failed to fetch public key");
+        }
+        backendPublicKey = await response.text();
+    } catch (error) {
+        console.error("Error loading public key:", error);
+    }
 
     // Clear results for every new button click
     clearResultArea();

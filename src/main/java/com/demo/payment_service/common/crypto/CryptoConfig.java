@@ -7,46 +7,53 @@ import org.springframework.context.annotation.Configuration;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyFactory;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.NoSuchAlgorithmException;
 import java.security.interfaces.RSAPrivateKey;
+import java.security.interfaces.RSAPublicKey;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.util.Base64;
 
 /**
- * Cryptographic configuration for the payment service.
- * Loads asymmetric private key required for decrypting incoming
- * payment authorization payloads (e.g., JWE requests from POS terminals).
+ * Cryptographic configuration for payload encryption and decryption.
+ * Generates an ephemeral 2048-bit RSA key pair in memory on application startup
+ * to eliminate external key management setup during local simulation.
  */
 @Configuration
 public class CryptoConfig {
-
     /**
-     * Loads the backend's PKCS#8 PEM-encoded RSA private key from the file system
-     * and exposes it as a Spring bean.
+     * Generates an ephemeral 2048-bit RSA key pair on startup.
      *
-     * @param privateKeyPath file system path to the PEM-encoded private key file,
-     *                       configured via {@code payment.crypto.private-key-path}
-     * @return the parsed {@link RSAPrivateKey} instance used for payload decryption
-     * @throws Exception if the key file cannot be read, contains invalid Base64 content,
-     *                   or does not conform to a valid PKCS#8 RSA key specification
+     * @return the generated {@link KeyPair}
+     * @throws NoSuchAlgorithmException if the RSA algorithm is unavailable in the environment
      */
     @Bean
-    public RSAPrivateKey backendPrivateKey(
-            @Value("${payment.crypto.private-key-path}") String privateKeyPath
-    ) throws Exception {
-        String pem = Files.readString(Path.of(privateKeyPath));
+    public KeyPair rsaKeyPair() throws NoSuchAlgorithmException {
+        KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+        generator.initialize(2048);
+        return generator.generateKeyPair();
+    }
 
-        String privateKeyContent = pem
-                .replace("-----BEGIN PRIVATE KEY-----", "")
-                .replace("-----END PRIVATE KEY-----", "")
-                .replaceAll("\\s", "");
+    /**
+     * Exposes the RSA private key used by the backend to decrypt incoming terminal payloads.
+     *
+     * @param rsaKeyPair the application's generated RSA key pair
+     * @return the RSAPrivateKey instance
+     */
+    @Bean
+    public RSAPrivateKey backendPrivateKey(KeyPair rsaKeyPair) {
+        return (RSAPrivateKey) rsaKeyPair.getPrivate();
+    }
 
-        byte[] keyBytes = Base64.getDecoder()
-                .decode(privateKeyContent);
-
-        PKCS8EncodedKeySpec keySpec = new PKCS8EncodedKeySpec(keyBytes);
-
-        KeyFactory keyFactory = KeyFactory.getInstance("RSA");
-
-        return (RSAPrivateKey) keyFactory.generatePrivate(keySpec);
+    /**
+     * Exposes the RSA public key served to the terminal simulator for payload encryption.
+     *
+     * @param rsaKeyPair the application's generated RSA key pair
+     * @return the RSAPublicKey instance
+     */
+    @Bean
+    public RSAPublicKey backendPublicKey(KeyPair rsaKeyPair) {
+        return (RSAPublicKey) rsaKeyPair.getPublic();
     }
 }

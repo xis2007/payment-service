@@ -17,10 +17,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import tools.jackson.databind.ObjectMapper;
 
-import java.security.KeyFactory;
 import java.security.interfaces.RSAPublicKey;
-import java.security.spec.X509EncodedKeySpec;
-import java.util.Base64;
 import java.util.Map;
 import java.util.UUID;
 
@@ -31,16 +28,18 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 @SpringBootTest
 @Import(IntegrationTestConfiguration.class)
 public class PaymentServiceIntegrationTest {
-
-
     private static final String SKIP_REASON =
             "Omitted for the scope of this simulation project";
     static WireMockServer wireMockServer =
             new WireMockServer(wireMockConfig().dynamicPort().globalTemplating(true));
     @Autowired
     private MerchantRepository merchantRepository;
+
     @Autowired
     private PaymentService paymentService;
+
+    @Autowired
+    private RSAPublicKey backendPublicKey;
 
     @BeforeAll
     static void startWireMock() {
@@ -138,34 +137,13 @@ public class PaymentServiceIntegrationTest {
                 "idempotencyKey", UUID.randomUUID().toString()
         );
 
-
-        String publicKeyString = "-----BEGIN PUBLIC KEY-----" +
-                "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwM/57PVz0MQ7TgHbXip6" +
-                "Tji0+Xes3m7V7GfXVj2F8X581L5ykEbGFvfGAgwoFdTjBQiVZ8rbb5gtZOUEiza7" +
-                "GeyYWj+NDXemihyOk1b4cSXbnq/0wq8XDq7WLBCDoYmq7cLuSgPZNyw8jY1lxxj2" +
-                "ee0z/uurerB7Z6T8+bG/isV9QdqiAUeXFhEL7x6I1SBy/lQA2FW+higoDhFzm+Uw" +
-                "W+nnDNd3rh0S5IICcOtsCKjHHByTCwTBzrEeKJrva7aTbcCInisk4bankkPQpdvc" +
-                "gKw7N3dFAFAKhxWIUPCagb/Ez0iNNIc8nfRR81GDlpGO1fuSVQa6Nk6qsfSah49J" +
-                "LQIDAQAB" +
-                "-----END PUBLIC KEY-----";
-
-        String cleanKey = publicKeyString
-                .replace("-----BEGIN PUBLIC KEY-----", "")
-                .replace("-----END PUBLIC KEY-----", "")
-                .replaceAll("\\s+", "");
-
-        byte[] keyBytes = Base64.getDecoder().decode(cleanKey);
-        X509EncodedKeySpec keySpec = new X509EncodedKeySpec(keyBytes);
-
         try {
             String plainJson = mapper.writeValueAsString(map);
-            KeyFactory keyFactory = KeyFactory.getInstance("RSA");
-            RSAPublicKey publicKey = (RSAPublicKey) keyFactory.generatePublic(keySpec);
 
             return CryptoUtil.encryptPayload(
                     UUID.randomUUID().toString(),
                     plainJson,
-                    publicKey
+                    backendPublicKey
             );
         } catch (Exception _) {
             throw new UnsupportedOperationException(
