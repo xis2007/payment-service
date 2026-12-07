@@ -65,7 +65,7 @@ public class PaymentService {
     /**
      * Processes an encrypted payment authorization request from a terminal.
      *
-     * <p>This method orchestrates the end-to-end payment authorization workflow:
+     * <p>This method orchestrates the end-to-end payment authorization workflow.
      *
      * <p><b>Scope Note:</b> BIN/scheme identification, tokenization, fraud/risk scoring, 3DS
      * verification, and audit logging are intentionally omitted or simplified in this implementation.
@@ -109,14 +109,6 @@ public class PaymentService {
         log.debug("[{}] Merchant validated | merchantId={} | status={}", requestId, merchant.getMerchantId(), merchant.getMerchantStatus());
         log.debug("[{}] Card validated | maskedPan={}", requestId, validatedCardInfo.maskedPan());
 
-        // The following assumptions are made to scope this project:
-        // BIN and Scheme Identification is excluded. Assume all cards are issued from the same bank.
-        // Tokenization / Card Reference is excluded. Assume masked PAN is secure enough.
-        // Fraud and Risk Assessment is excluded. Assume the transaction is secure.
-        // 3DS verification is excluded. Assume the transaction is safe.
-        // Any other subsystems meant to make the transaction security are all excluded. The next step will go straight
-        // to create an authorization transaction and send it to the card network / issuer for authorization.
-
         // 6. Creating the transaction
         AuthorizationTransactionEntity transaction =
                 authTransactionMapper.toEntity(requestId, correlationId, request, validatedCardInfo);
@@ -137,8 +129,6 @@ public class PaymentService {
                 networkAuthResponse.status(),
                 networkAuthResponse.responseCode(),
                 networkAuthResponse.networkReferenceId());
-
-        // Audit logging has been demonstrated before. For simplicity purposes, audit logging will be ignored hereafter.
 
         // 8. Convert the card network response to terminal response
         AuthorizationResponse terminalResponse =
