@@ -30,7 +30,7 @@ A Spring Boot project that simulates a payment acquirer's core authorization eng
 1. **Clone & configure environment variables**
    ```bash
    git clone https://github.com/xis2007/payment-service.git
-   cd <your-repo-folder>
+   cd payment-service
    cp .env.example .env
    ```
    *(Default `.env` values work out of the box. If you change DB credentials after the first run, execute `docker compose down -v` to recreate the database volume.)*
